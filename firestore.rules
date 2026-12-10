@@ -67,7 +67,10 @@ service cloud.firestore {
     //      - foundUserId: string (required, immutable, 1..128 chars)
     //      - similarityScore: number (required, 0..100, immutable to non-admins)
     //      - scoreBreakdown: map (required, ScoreBreakdown schema, immutable to non-admins)
+    //      - explanation: string (optional, 0..600 chars, immutable to non-admins)
     //      - matchingReasons: list<string> (required, <= 10 items, each <= 250 chars, immutable to non-admins)
+    //      - potentialDifferences: list<string> (optional, <= 10 items, each <= 250 chars, immutable to non-admins)
+    //      - recommendedNextAction: string (optional, 0..400 chars, immutable to non-admins)
     //      - locationCompatibility: string (required, 1..300 chars, immutable to non-admins)
     //      - timeCompatibility: string (required, 1..300 chars, immutable to non-admins)
     //      - verificationStatus: string (required, VerificationStatus | 'pending')
@@ -462,7 +465,8 @@ service cloud.firestore {
     function isValidMatch(data, docId) {
       return hasOnlyAllowedFields([
                'id', 'lostItemId', 'foundItemId', 'lostUserId', 'foundUserId',
-               'similarityScore', 'scoreBreakdown', 'matchingReasons',
+               'similarityScore', 'scoreBreakdown', 'explanation', 'matchingReasons',
+               'potentialDifferences', 'recommendedNextAction',
                'locationCompatibility', 'timeCompatibility', 'verificationStatus',
                'status', 'isEstimatedScore', 'humanConfirmedBy', 'createdAt', 'updatedAt'
              ]) &&
@@ -481,7 +485,10 @@ service cloud.firestore {
              data.lostUserId != data.foundUserId &&
              isValidScore(data.similarityScore) &&
              isValidScoreBreakdown(data.scoreBreakdown) &&
+             isOptionalStringBounds(data, 'explanation', 0, 600) &&
              isValidStringList10(data.matchingReasons, 250) &&
+             (!('potentialDifferences' in data) || isValidStringList10(data.potentialDifferences, 250)) &&
+             isOptionalStringBounds(data, 'recommendedNextAction', 0, 400) &&
              isStringBounds(data.locationCompatibility, 1, 300) &&
              isStringBounds(data.timeCompatibility, 1, 300) &&
              (data.verificationStatus == 'pending' || isValidVerificationStatus(data.verificationStatus)) &&
@@ -807,7 +814,8 @@ service cloud.firestore {
       allow update: if isValidMatch(request.resource.data, id) &&
                        areImmutableFieldsUnchanged([
                          'id', 'lostItemId', 'foundItemId', 'lostUserId', 'foundUserId',
-                         'similarityScore', 'scoreBreakdown', 'matchingReasons',
+                         'similarityScore', 'scoreBreakdown', 'explanation', 'matchingReasons',
+                         'potentialDifferences', 'recommendedNextAction',
                          'locationCompatibility', 'timeCompatibility', 'isEstimatedScore',
                          'createdAt'
                        ]) &&

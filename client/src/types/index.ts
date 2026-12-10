@@ -107,7 +107,10 @@ export interface MatchItemView {
   foundUserId: string;
   similarityScore: number;
   scoreBreakdown: ScoreBreakdown;
+  explanation?: string;
   matchingReasons: string[];
+  potentialDifferences?: string[];
+  recommendedNextAction?: string;
   locationCompatibility: string;
   timeCompatibility: string;
   verificationStatus: string;

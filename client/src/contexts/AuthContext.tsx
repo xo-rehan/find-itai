@@ -104,7 +104,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       setProfile(saved);
     } catch {
-      await refreshProfile();
+      setProfile({
+        uid: cred.user.uid,
+        name: params.name.trim(),
+        email: cred.user.email || params.email.trim(),
+        institution: params.institution?.trim() || undefined,
+        role: 'user',
+        createdAt: new Date().toISOString()
+      });
     }
   };
 

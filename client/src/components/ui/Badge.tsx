@@ -60,9 +60,10 @@ export function StatusBadge({ status }: { status: string }) {
     case 'verifying':
     case 'awaiting_owner':
     case 'submitted':
+    case 'pending':
       return (
         <Badge tone="blue" icon={<Clock className="h-3 w-3" />}>
-          Verifying
+          Verification Pending
         </Badge>
       );
     case 'needs_human_review':
@@ -75,7 +76,7 @@ export function StatusBadge({ status }: { status: string }) {
     case 'confirmed':
       return (
         <Badge tone="emerald" icon={<ShieldCheck className="h-3 w-3" />}>
-          Verified
+          Ownership Verified
         </Badge>
       );
     case 'recovered':
@@ -92,12 +93,17 @@ export function StatusBadge({ status }: { status: string }) {
           Flagged
         </Badge>
       );
-    case 'withdrawn':
     case 'rejected':
     case 'dismissed':
       return (
+        <Badge tone="rose" icon={<XCircle className="h-3 w-3" />}>
+          Match Rejected
+        </Badge>
+      );
+    case 'withdrawn':
+      return (
         <Badge tone="slate" icon={<XCircle className="h-3 w-3" />}>
-          {status.replace('_', ' ')}
+          Withdrawn
         </Badge>
       );
     default:

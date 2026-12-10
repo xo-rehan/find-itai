@@ -12,7 +12,10 @@ import {
 export interface MatchEvaluationResult {
   similarityScore: number;
   scoreBreakdown: ScoreBreakdown;
+  explanation: string;
   matchingReasons: string[];
+  potentialDifferences: string[];
+  recommendedNextAction: string;
   locationCompatibility: string;
   timeCompatibility: string;
   isCandidateMatch: boolean;
@@ -35,7 +38,9 @@ const GeminiMatchSchema = z.object({
   semanticDescriptionSimilarity: z.number().min(0).max(100),
   characteristicAlignment: z.number().min(0).max(100),
   visualFeatureOverlap: z.number().min(0).max(100),
-  reasons: z.array(z.string().max(180)).min(1).max(6)
+  explanation: z.string().min(10).max(400).optional(),
+  reasons: z.array(z.string().max(180)).min(1).max(6),
+  differences: z.array(z.string().max(180)).max(6).optional()
 });
 
 function tokenize(text: string): Set<string> {
@@ -96,6 +101,7 @@ export class MatchingAgent {
     found: FoundItemReport
   ): Promise<MatchEvaluationResult> {
     const reasons: string[] = [];
+    const differences: string[] = [];
 
     // 1. Deterministic attribute & text scoring
     const lostChars = new Set(
@@ -127,22 +133,30 @@ export class MatchingAgent {
     if (lost.category === found.category) {
       charScore = Math.min(100, charScore + 25);
       reasons.push(`Matching item category: ${lost.category.replace('_', ' ')}`);
+    } else {
+      differences.push(
+        `Different categories reported (${lost.category.replace('_', ' ')} vs ${found.category.replace('_', ' ')})`
+      );
     }
-    if (
-      lost.brand &&
-      found.brand &&
-      lost.brand.trim().toLowerCase() === found.brand.trim().toLowerCase()
-    ) {
-      charScore = Math.min(100, charScore + 25);
-      reasons.push(`Matching brand: ${lost.brand}`);
+
+    if (lost.brand && found.brand) {
+      if (lost.brand.trim().toLowerCase() === found.brand.trim().toLowerCase()) {
+        charScore = Math.min(100, charScore + 25);
+        reasons.push(`Matching brand: ${lost.brand}`);
+      } else {
+        differences.push(`Brand differs (${lost.brand} vs ${found.brand})`);
+      }
+    } else if (lost.brand || found.brand) {
+      differences.push('Brand was provided on only one of the two reports.');
     }
-    if (
-      lost.colour &&
-      found.colour &&
-      lost.colour.trim().toLowerCase() === found.colour.trim().toLowerCase()
-    ) {
-      charScore = Math.min(100, charScore + 20);
-      reasons.push(`Matching colour: ${lost.colour}`);
+
+    if (lost.colour && found.colour) {
+      if (lost.colour.trim().toLowerCase() === found.colour.trim().toLowerCase()) {
+        charScore = Math.min(100, charScore + 20);
+        reasons.push(`Matching colour: ${lost.colour}`);
+      } else {
+        differences.push(`Primary colour differs (${lost.colour} vs ${found.colour})`);
+      }
     }
 
     const lostDescTokens = tokenize(`${lost.itemName} ${lost.description}`);
@@ -156,6 +170,8 @@ export class MatchingAgent {
     );
     if (locScore >= 60) {
       reasons.push(locationCompatibility);
+    } else {
+      differences.push(locationCompatibility);
     }
 
     // 3. Time compatibility (10%)
@@ -165,6 +181,8 @@ export class MatchingAgent {
     );
     if (timeScore >= 60) {
       reasons.push(timeCompatibility);
+    } else {
+      differences.push(timeCompatibility);
     }
 
     // 4. Visual/image-analysis overlap (20%) — explicit about Gemini vs attribute fallback
@@ -193,6 +211,13 @@ export class MatchingAgent {
     let usedGeminiVisualComparison = false;
     let imageMethodNote =
       'Estimated from extracted visual attributes & colour/brand overlap (no direct image embeddings; AI estimate only).';
+    let aiExplanation: string | undefined;
+
+    if (!lost.imageURL && !found.imageURL) {
+      differences.push('Neither report currently includes an uploaded item photograph.');
+    } else if (!lost.imageURL || !found.imageURL) {
+      differences.push('Only one report includes a photograph; visual comparison is partial.');
+    }
 
     // Use Gemini semantic + visual-attribute comparison when configured and candidate has basic relevance
     const preScore =
@@ -206,11 +231,11 @@ export class MatchingAgent {
       const geminiResult = await this.gemini.generateStructuredJson({
         prompt: [
           'You are the FINDIT AI Matching Agent comparing a Lost item report and a Found item report.',
-          'Evaluate alignment conservatively. Do NOT fabricate similarities.',
-          'Return valid JSON: { "semanticDescriptionSimilarity": 0-100, "characteristicAlignment": 0-100, "visualFeatureOverlap": 0-100, "reasons": string[] }',
+          'Evaluate alignment conservatively. Do NOT fabricate similarities or declare ownership proven.',
+          'Return valid JSON: { "semanticDescriptionSimilarity": 0-100, "characteristicAlignment": 0-100, "visualFeatureOverlap": 0-100, "explanation": string, "reasons": string[], "differences": string[] }',
           '',
-          `LOST ITEM: name="${lost.itemName}", category="${lost.category}", brand="${lost.brand ?? 'N/A'}", colour="${lost.colour ?? 'N/A'}", description="${lost.description}", characteristics="${lost.characteristics.join(', ')}", imageSummary="${lost.imageAnalysis?.summary ?? 'No photo analysis'}"`,
-          `FOUND ITEM: name="${found.itemName}", category="${found.category}", brand="${found.brand ?? 'N/A'}", colour="${found.colour ?? 'N/A'}", description="${found.description}", characteristics="${found.characteristics.join(', ')}", imageSummary="${found.imageAnalysis?.summary ?? 'No photo analysis'}"`
+          `LOST ITEM: name="${lost.itemName}", category="${lost.category}", brand="${lost.brand ?? 'N/A'}", colour="${lost.colour ?? 'N/A'}", location="${lost.location}", description="${lost.description}", characteristics="${lost.characteristics.join(', ')}", imageSummary="${lost.imageAnalysis?.summary ?? 'No photo analysis'}"`,
+          `FOUND ITEM: name="${found.itemName}", category="${found.category}", brand="${found.brand ?? 'N/A'}", colour="${found.colour ?? 'N/A'}", location="${found.location}", description="${found.description}", characteristics="${found.characteristics.join(', ')}", imageSummary="${found.imageAnalysis?.summary ?? 'No photo analysis'}"`
         ].join('\n'),
         schema: GeminiMatchSchema,
         temperature: 0.1
@@ -219,6 +244,7 @@ export class MatchingAgent {
       if (geminiResult.ok) {
         charScore = Math.round((charScore + geminiResult.data.characteristicAlignment) / 2);
         descScore = Math.round((descScore + geminiResult.data.semanticDescriptionSimilarity) / 2);
+        aiExplanation = geminiResult.data.explanation;
         if (lost.imageAnalysis?.usedGemini && found.imageAnalysis?.usedGemini) {
           imageScore = geminiResult.data.visualFeatureOverlap;
           usedGeminiVisualComparison = true;
@@ -232,6 +258,9 @@ export class MatchingAgent {
         for (const r of geminiResult.data.reasons) {
           if (!reasons.includes(r)) reasons.push(r);
         }
+        for (const d of geminiResult.data.differences ?? []) {
+          if (!differences.includes(d)) differences.push(d);
+        }
       }
     }
 
@@ -243,12 +272,22 @@ export class MatchingAgent {
         timeScore * this.weights.time
     );
 
+    const similarityScore = Math.max(0, Math.min(100, weightedScore));
     if (reasons.length === 0) {
       reasons.push('Same or related item category with partial metadata overlap.');
     }
 
+    const explanation =
+      aiExplanation ??
+      `Estimated ${similarityScore}% compatibility between "${lost.itemName}" and "${found.itemName}" based on weighted characteristics, description, visual cues, location, and time. This score is an AI estimate, not proof of ownership.`;
+
+    const recommendedNextAction =
+      similarityScore >= 65
+        ? 'Complete private ownership verification questions and coordinate human-confirmed handover.'
+        : 'Review similarities and differences carefully; complete ownership verification or dismiss if unrelated.';
+
     return {
-      similarityScore: Math.max(0, Math.min(100, weightedScore)),
+      similarityScore,
       scoreBreakdown: {
         characteristics: charScore,
         description: descScore,
@@ -258,10 +297,13 @@ export class MatchingAgent {
         usedGeminiVisualComparison,
         imageMethodNote
       },
+      explanation,
       matchingReasons: reasons.slice(0, 6),
+      potentialDifferences: differences.slice(0, 6),
+      recommendedNextAction,
       locationCompatibility,
       timeCompatibility,
-      isCandidateMatch: weightedScore >= 35
+      isCandidateMatch: similarityScore >= 35
     };
   }
 

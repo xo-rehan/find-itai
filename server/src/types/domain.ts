@@ -139,7 +139,10 @@ export interface MatchRecord {
   foundUserId: string;
   similarityScore: number; // 0-100 AI estimate, never proof of ownership
   scoreBreakdown: ScoreBreakdown;
+  explanation?: string;
   matchingReasons: string[];
+  potentialDifferences?: string[];
+  recommendedNextAction?: string;
   locationCompatibility: string;
   timeCompatibility: string;
   verificationStatus: VerificationStatus | 'pending';

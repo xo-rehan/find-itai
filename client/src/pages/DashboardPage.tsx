@@ -58,7 +58,8 @@ export function DashboardPage() {
     (m) =>
       m.verificationStatus === 'awaiting_owner' ||
       m.verificationStatus === 'needs_human_review' ||
-      m.verificationStatus === 'submitted'
+      m.verificationStatus === 'submitted' ||
+      m.verificationStatus === 'pending'
   );
 
   const recentReports = [
@@ -91,7 +92,8 @@ export function DashboardPage() {
       </div>
 
       {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <CardSkeleton />
           <CardSkeleton />
           <CardSkeleton />
           <CardSkeleton />
@@ -102,11 +104,12 @@ export function DashboardPage() {
       ) : (
         <>
           {/* Real Database Statistics */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {[
               { label: 'Total Lost Reports', value: lostItems.length, icon: FileSearch },
               { label: 'Total Found Reports', value: foundItems.length, icon: PackageCheck },
               { label: 'Potential Matches', value: matches.length, icon: Sparkles },
+              { label: 'Pending Verifications', value: attentionItems.length, icon: AlertCircle },
               { label: 'Recovered Items', value: recoveredCount, icon: CheckCircle2 }
             ].map((stat) => {
               const Icon = stat.icon;

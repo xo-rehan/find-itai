@@ -21,6 +21,7 @@ interface FoundSubmitResponse {
     detection: { status: string; usedGemini: boolean };
     matching: { candidatesEvaluated: number; matchesCreated: number };
   };
+  storageWarning?: string;
 }
 
 export function ReportFoundPage() {
@@ -119,6 +120,15 @@ export function ReportFoundPage() {
               </p>
             </div>
           </div>
+
+          {result.storageWarning && (
+            <div
+              role="status"
+              className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900"
+            >
+              <strong>Storage Notice:</strong> {result.storageWarning}
+            </div>
+          )}
 
           {result.item.imageAnalysis && (
             <div className="mt-5 rounded-2xl border border-electric-200 bg-electric-50/40 p-5">

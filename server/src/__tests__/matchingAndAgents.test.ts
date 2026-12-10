@@ -5,9 +5,10 @@ import { NotificationAgent } from '../agents/notificationAgent.js';
 import { AgentOrchestrator } from '../agents/orchestrator.js';
 import { VerificationAgent } from '../agents/verificationAgent.js';
 import { GeminiService } from '../services/geminiService.js';
+import { StorageService } from '../services/storageService.js';
 import { InMemoryDataStore } from '../services/storeService.js';
 
-describe('AI Agents & Weighted Matching Engine', () => {
+describe('AI Agents, Storage Fallback & Weighted Matching Engine', () => {
   it('uses deterministic fallback cleanly when Gemini API key is absent', async () => {
     const gemini = new GeminiService('', 'gemini-3.5-flash-lite');
     const detector = new DetectionAgent(gemini);
@@ -27,7 +28,7 @@ describe('AI Agents & Weighted Matching Engine', () => {
     expect(analysis.detectedBrand).toBe('Sony');
   });
 
-  it('computes explainable weighted similarity scores and never mislabels fallback as visual Gemini comparison', async () => {
+  it('computes structured matching result with similarities, differences, explanation, and next action', async () => {
     const gemini = new GeminiService('', 'gemini-3.5-flash-lite');
     const matcher = new MatchingAgent(gemini, {
       characteristics: 0.30,
@@ -78,6 +79,9 @@ describe('AI Agents & Weighted Matching Engine', () => {
     expect(result.scoreBreakdown.usedGeminiVisualComparison).toBe(false);
     expect(result.scoreBreakdown.imageMethodNote.toLowerCase()).toContain('estimate');
     expect(result.matchingReasons.some((r) => r.includes('Apple'))).toBe(true);
+    expect(result.explanation).toContain('AI estimate');
+    expect(result.potentialDifferences.length).toBeGreaterThan(0);
+    expect(result.recommendedNextAction).toBeTruthy();
   });
 
   it('pre-filters candidates by compatible category and excludes same-user items', () => {
@@ -85,10 +89,10 @@ describe('AI Agents & Weighted Matching Engine', () => {
     const matcher = new MatchingAgent(gemini);
 
     const candidates = [
-      { category: 'electronics' as const, status: 'open', userId: 'u1' }, // same user -> excluded
-      { category: 'electronics' as const, status: 'open', userId: 'u2' }, // valid
-      { category: 'clothing_wearables' as const, status: 'open', userId: 'u3' }, // unrelated category
-      { category: 'electronics' as const, status: 'recovered', userId: 'u4' } // closed status
+      { category: 'electronics' as const, status: 'open', userId: 'u1' },
+      { category: 'electronics' as const, status: 'open', userId: 'u2' },
+      { category: 'clothing_wearables' as const, status: 'open', userId: 'u3' },
+      { category: 'electronics' as const, status: 'recovered', userId: 'u4' }
     ];
 
     const filtered = matcher.filterCandidates('electronics', 'u1', candidates);
@@ -121,7 +125,7 @@ describe('AI Agents & Weighted Matching Engine', () => {
     expect(list).toHaveLength(1);
   });
 
-  it('runs end-to-end AgentOrchestrator pipeline from found report to match, verification, and notifications', async () => {
+  it('prevents duplicate concurrent orchestrator processing for the same report', async () => {
     const store = new InMemoryDataStore();
     const gemini = new GeminiService('', 'gemini-3.5-flash-lite');
     const orchestrator = new AgentOrchestrator(
@@ -166,14 +170,33 @@ describe('AI Agents & Weighted Matching Engine', () => {
       updatedAt: now
     });
 
-    const res = await orchestrator.processFoundReport(found);
-    expect(res.matches).toHaveLength(1);
-    expect(res.trace.verification.verificationsPrepared).toBe(1);
-    expect(res.trace.notifications.notificationsSent).toBe(2);
+    const [firstRun, concurrentRun] = await Promise.all([
+      orchestrator.processFoundReport(found),
+      orchestrator.processFoundReport(found)
+    ]);
+
+    expect(firstRun.matches).toHaveLength(1);
+    expect(concurrentRun.matches).toHaveLength(0);
+    expect(concurrentRun.trace.matching.status).toBe('skipped');
 
     const ownerNotes = await store.listNotificationsForUser('owner-uid');
     const finderNotes = await store.listNotificationsForUser('finder-uid');
     expect(ownerNotes).toHaveLength(1);
     expect(finderNotes).toHaveLength(1);
+  });
+
+  it('handles unprovisioned Firebase Storage gracefully without crashing upload flow', async () => {
+    const storage = new StorageService();
+    const avail = await storage.checkAvailability();
+    expect(avail.ready).toBe(false);
+
+    const outcome = await storage.uploadItemImage({
+      userId: 'u1',
+      folder: 'lost',
+      buffer: Buffer.from([137, 80, 78, 71]),
+      mimetype: 'image/png'
+    });
+    expect(outcome.uploaded).toBeNull();
+    expect(outcome.warning).toBeTruthy();
   });
 });

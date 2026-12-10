@@ -88,7 +88,7 @@ export function createApp(deps: AppDependencies = {}) {
   app.use('/api', apiLimiter);
 
   // Public health & aggregate database count endpoints
-  app.use('/api/health', createHealthRouter(gemini));
+  app.use('/api/health', createHealthRouter(gemini, storage));
   app.use('/api/stats', createStatsRouter(store, isStoreAvailable));
 
   // Guard database-backed API routes when Firebase Admin is unconfigured

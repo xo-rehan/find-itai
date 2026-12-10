@@ -11,6 +11,10 @@ const AnalyzeSchema = z.object({
   reportType: z.enum(['lost', 'found'])
 });
 
+const MatchStatusUpdateSchema = z.object({
+  status: z.enum(['dismissed'])
+});
+
 export function createMatchesRouter(
   store: DataStore,
   orchestrator: AgentOrchestrator
@@ -147,7 +151,7 @@ export function createMatchesRouter(
   router.get('/:id', async (req, res, next) => {
     try {
       const user = req.user!;
-      const match = await store.getMatch(req.params.id);
+      const match = await store.getMatch(String(req.params.id));
       if (!match) throw new ApiError(404, 'Match not found.', 'NOT_FOUND');
       if (
         match.lostUserId !== user.uid &&
@@ -162,6 +166,76 @@ export function createMatchesRouter(
       return next(err);
     }
   });
+
+  // PATCH /api/matches/:id/status — Dismiss / reject a candidate match
+  router.patch(
+    '/:id/status',
+    validateBody(MatchStatusUpdateSchema),
+    async (req, res, next) => {
+      try {
+        const user = req.user!;
+        const match = await store.getMatch(String(req.params.id));
+        if (!match) throw new ApiError(404, 'Match not found.', 'NOT_FOUND');
+        if (
+          match.lostUserId !== user.uid &&
+          match.foundUserId !== user.uid &&
+          user.role !== 'admin'
+        ) {
+          throw new ApiError(
+            403,
+            'You do not have permission to update this match.',
+            'FORBIDDEN'
+          );
+        }
+        if (match.status === 'handed_over') {
+          throw new ApiError(
+            400,
+            'Completed handover matches cannot be dismissed.',
+            'INVALID_STATE'
+          );
+        }
+
+        const updated = await store.updateMatch(match.id, {
+          status: 'dismissed',
+          verificationStatus: 'rejected'
+        });
+
+        const verification = await store.getVerificationByMatchId(match.id);
+        if (verification && verification.status !== 'handover_confirmed') {
+          await store.updateVerification(verification.id, {
+            status: 'rejected',
+            reviewedBy: user.uid,
+            reviewedAt: new Date().toISOString()
+          });
+        }
+
+        const otherUserId =
+          user.uid === match.lostUserId ? match.foundUserId : match.lostUserId;
+        await orchestrator.notificationAgent.notify({
+          userId: otherUserId,
+          type: 'report_status',
+          title: 'Candidate Match Rejected',
+          message:
+            'A participant marked a candidate match as not a match. Your report remains open for future matches.',
+          relatedMatchId: match.id,
+          dedupeKey: `match_dismissed:${match.id}:${user.uid}`
+        });
+
+        await store.logActivity({
+          userId: user.uid,
+          action: 'match_rejected',
+          relatedEntity: 'match',
+          entityId: match.id,
+          timestamp: new Date().toISOString()
+        });
+
+        const enriched = await enrichMatch(updated);
+        return res.json({ success: true, data: enriched });
+      } catch (err) {
+        return next(err);
+      }
+    }
+  );
 
   return router;
 }

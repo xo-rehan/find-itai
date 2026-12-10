@@ -144,6 +144,7 @@ export function createItemsRouter(
         const body = req.body as z.infer<typeof LostItemSchema>;
         let imageURL = body.imageURL;
         let storagePath: string | undefined;
+        let storageWarning: string | undefined;
         let imagePayload: { base64: string; mimeType: string } | undefined;
 
         if (req.file) {
@@ -151,15 +152,18 @@ export function createItemsRouter(
             base64: req.file.buffer.toString('base64'),
             mimeType: req.file.mimetype
           };
-          const uploaded = await storage.uploadItemImage({
+          const outcome = await storage.uploadItemImage({
             userId: user.uid,
             folder: 'lost',
             buffer: req.file.buffer,
             mimetype: req.file.mimetype
           });
-          if (uploaded) {
-            imageURL = uploaded.imageURL;
-            storagePath = uploaded.storagePath;
+          if (outcome.uploaded) {
+            imageURL = outcome.uploaded.imageURL;
+            storagePath = outcome.uploaded.storagePath;
+          }
+          if (outcome.warning) {
+            storageWarning = outcome.warning;
           }
         }
 
@@ -191,7 +195,8 @@ export function createItemsRouter(
           data: {
             item: pipeline.report,
             matches: pipeline.matches,
-            pipelineTrace: pipeline.trace
+            pipelineTrace: pipeline.trace,
+            ...(storageWarning ? { storageWarning } : {})
           }
         });
       } catch (err) {
@@ -212,6 +217,7 @@ export function createItemsRouter(
         const body = req.body as z.infer<typeof FoundItemSchema>;
         let imageURL = body.imageURL;
         let storagePath: string | undefined;
+        let storageWarning: string | undefined;
         let imagePayload: { base64: string; mimeType: string } | undefined;
 
         if (req.file) {
@@ -219,15 +225,18 @@ export function createItemsRouter(
             base64: req.file.buffer.toString('base64'),
             mimeType: req.file.mimetype
           };
-          const uploaded = await storage.uploadItemImage({
+          const outcome = await storage.uploadItemImage({
             userId: user.uid,
             folder: 'found',
             buffer: req.file.buffer,
             mimetype: req.file.mimetype
           });
-          if (uploaded) {
-            imageURL = uploaded.imageURL;
-            storagePath = uploaded.storagePath;
+          if (outcome.uploaded) {
+            imageURL = outcome.uploaded.imageURL;
+            storagePath = outcome.uploaded.storagePath;
+          }
+          if (outcome.warning) {
+            storageWarning = outcome.warning;
           }
         }
 
@@ -259,7 +268,8 @@ export function createItemsRouter(
           data: {
             item: pipeline.report,
             matches: pipeline.matches,
-            pipelineTrace: pipeline.trace
+            pipelineTrace: pipeline.trace,
+            ...(storageWarning ? { storageWarning } : {})
           }
         });
       } catch (err) {

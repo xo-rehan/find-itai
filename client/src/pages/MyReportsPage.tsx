@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Edit3, FolderKanban, Trash2 } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Edit3, FolderKanban, Trash2 } from 'lucide-react';
 import { AppLayout } from '../components/layout/AppLayout';
-import { StatusBadge } from '../components/ui/Badge';
+import { Badge, StatusBadge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -35,6 +35,7 @@ export function MyReportsPage() {
     id: string;
     name: string;
   } | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const loadAll = async () => {
@@ -73,6 +74,26 @@ export function MyReportsPage() {
       showToast({
         title: 'Withdraw failed',
         message: err instanceof Error ? err.message : 'Could not withdraw report.',
+        variant: 'error'
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCloseResolved = async (type: 'lost' | 'found', id: string) => {
+    setBusy(true);
+    try {
+      await apiRequest(`/items/${type}/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'recovered' })
+      });
+      showToast({ title: 'Report closed as recovered', variant: 'success' });
+      await loadAll();
+    } catch (err) {
+      showToast({
+        title: 'Update failed',
+        message: err instanceof Error ? err.message : 'Could not close report.',
         variant: 'error'
       });
     } finally {
@@ -170,6 +191,16 @@ export function MyReportsPage() {
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
+                  variant="ghost"
+                  icon={<ChevronDown className="h-3.5 w-3.5" />}
+                  onClick={() =>
+                    setExpandedId(expandedId === item.id ? null : item.id)
+                  }
+                >
+                  {expandedId === item.id ? 'Hide Details' : 'Details'}
+                </Button>
+                <Button
+                  size="sm"
                   variant="outline"
                   icon={<Edit3 className="h-3.5 w-3.5" />}
                   onClick={() =>
@@ -184,14 +215,25 @@ export function MyReportsPage() {
                   Edit
                 </Button>
                 {item.status !== 'withdrawn' && item.status !== 'recovered' && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => handleWithdraw(type, item.id)}
-                  >
-                    Withdraw
-                  </Button>
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      icon={<CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />}
+                      disabled={busy}
+                      onClick={() => handleCloseResolved(type, item.id)}
+                    >
+                      Mark Recovered
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => handleWithdraw(type, item.id)}
+                    >
+                      Withdraw
+                    </Button>
+                  </>
                 )}
                 <Button
                   size="sm"
@@ -205,6 +247,36 @@ export function MyReportsPage() {
                 </Button>
               </div>
             </div>
+
+            {expandedId === item.id && (
+              <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-xs text-slate-700">
+                <div className="flex flex-wrap gap-4">
+                  <span>
+                    <strong>Brand:</strong> {item.brand || 'Not specified'}
+                  </span>
+                  <span>
+                    <strong>Colour:</strong> {item.colour || 'Not specified'}
+                  </span>
+                  <span>
+                    <strong>Reported:</strong> {new Date(item.createdAt).toLocaleString()}
+                  </span>
+                </div>
+                {item.characteristics.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {item.characteristics.map((c) => (
+                      <Badge key={c} tone="slate">
+                        {c}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+                {item.imageAnalysis && (
+                  <p className="pt-1 text-slate-600">
+                    <strong>AI Analysis Summary:</strong> {item.imageAnalysis.summary}
+                  </p>
+                )}
+              </div>
+            )}
 
             {editing?.item.id === item.id && (
               <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">

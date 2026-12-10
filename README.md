@@ -77,34 +77,40 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for detailed Firestore collection schem
 
 ### Prerequisites
 
-- Node.js `>= 20.0.0` and `npm`
-- A Firebase project (Auth, Firestore, Storage enabled)
+- Node.js `>= 20.0.0` (Node 22 recommended) and `npm`
+- A Firebase project (Authentication & Cloud Firestore Enterprise database `find-itai`; Firebase Storage optional)
 - A Google Gemini API key from Google AI Studio
 
 ### 1. Clone & Install Dependencies
 
 ```bash
-git clone <YOUR_REPO_URL>.git
-cd findit-ai
+git clone https://github.com/xo-rehan/find-itai.git
+cd find-itai
 npm install
 npm run install:all
 ```
 
 ### 2. Firebase Configuration
 
-1. Create or select a Firebase project in the Firebase Console.
-2. Enable **Authentication → Email/Password**.
-3. Create a **Cloud Firestore** database and deploy rules/indexes:
+1. Select or create your Firebase project (`find-it-ai-8d510`) in the Firebase Console.
+2. Enable **Authentication -> Email/Password**.
+3. Ensure your Cloud Firestore Enterprise database (`find-itai` in `asia-south2`) exists and deploy rules, indexes, and auth configuration:
    ```bash
    npx -y firebase-tools@latest login
-   npx -y firebase-tools@latest use <YOUR_PROJECT_ID>
-   npx -y firebase-tools@latest deploy --only firestore,storage
+   npx -y firebase-tools@latest use find-it-ai-8d510
+   npx -y firebase-tools@latest deploy --only firestore,auth --project find-it-ai-8d510
    ```
-4. Copy `.env.example` to `.env` (for the backend) and configure `client/.env` with your Firebase Web SDK keys (`VITE_FIREBASE_*`).
+4. *(Optional - Item Photograph Hosting)* If you enable **Firebase Storage** (`find-it-ai-8d510.firebasestorage.app`) in the Firebase Console, also deploy Storage rules:
+   ```bash
+   npx -y firebase-tools@latest deploy --only storage --project find-it-ai-8d510
+   ```
+   If Firebase Storage is not provisioned yet, FINDIT AI handles unavailability gracefully: `/api/health?checkStorage=true` reports `storage.ready: false`, uploaded images are still inspected in memory by `DetectionAgent`, and reports save with a non-blocking `storageWarning` instead of failing.
+5. Copy `.env.example` to `.env` (for the backend, including `FIREBASE_DATABASE_ID=find-itai`) and configure `client/.env` with your Firebase Web SDK keys (`VITE_FIREBASE_*`, including `VITE_FIREBASE_DATABASE_ID=find-itai`).
 
 ### 3. Gemini Configuration
 
-Set `GEMINI_API_KEY` and `GEMINI_MODEL` (e.g., `gemini-3.5-flash-lite`) in `.env` on the backend.  
+Set `GEMINI_API_KEY` and `GEMINI_MODEL` (`gemini-3.5-flash-lite`) in `.env` on the backend.
+Gemini calls run exclusively on the backend using `@google/genai` (`interactions.create` API).
 Never expose `GEMINI_API_KEY` in `client/` or commit `.env` files.
 
 ### 4. Run Locally
@@ -119,9 +125,34 @@ npm run dev
 
 ---
 
+## API Endpoints Reference
+
+All protected routes require an `Authorization: Bearer <Firebase_ID_Token>` header verified server-side via Firebase Admin SDK.
+
+| Endpoint | Access | Description |
+| :--- | :--- | :--- |
+| `GET /api/health` | Public | Reports service, Firebase Auth/Firestore (`find-itai`), optional live `?checkStorage=true` Storage readiness, and optional `?checkGemini=true` Gemini model readiness. |
+| `GET /api/stats` | Public | Live aggregate platform counts from Firestore (`lost_items`, `found_items`, `matches`, recovered items). |
+| `POST /api/items/lost` | Authenticated | Create a lost-item report (JSON or multipart `image` <= 5 MB JPEG/PNG/WebP), run `DetectionAgent` + matching pipeline, and gracefully degrade if Storage is unprovisioned. |
+| `POST /api/items/found` | Authenticated | Create a found-item report with optional safe handover location, run AI analysis/matching, and return any `storageWarning` if Storage upload is skipped. |
+| `GET /api/items/lost`, `GET /api/items/found` | Authenticated | List lost or found reports with pagination and search/category filters. |
+| `GET/PATCH/DELETE /api/items/:type/:id` | Owner / Admin | View, update permitted fields/status (e.g., `recovered`, `withdrawn`), or delete owner reports (plus cleanup of uploaded image). |
+| `GET /api/matches` | Authenticated | List AI-suggested matches involving the user (or all for admin), including `explanation`, `matchingReasons`, `potentialDifferences`, and `recommendedNextAction`. |
+| `POST /api/matches/analyze` | Owner / Admin | Re-run `AgentOrchestrator` matching for a report (with in-flight deduplication guard). |
+| `GET /api/matches/:id` | Participant / Admin | View single match details. |
+| `PATCH /api/matches/:id/status` | Participant / Admin | Update match status (e.g., reject/dismiss a false-positive match with `{ status: "dismissed" }`). |
+| `POST /api/verifications` | Lost Item Owner | Submit private ownership verification answers (stored separately and never exposed to finders). |
+| `GET /api/verifications/:id` | Participant / Admin | View verification assessment; `privateAnswers` are stripped for non-owners/finders. |
+| `POST /api/verifications/:id/confirm-handover` | Participant / Admin | Record explicit human confirmation before completing recovery handover. |
+| `GET /api/notifications`, `PATCH /api/notifications/read-all`, `PATCH /api/notifications/:id/read` | Owner | List and mark user notifications read. |
+| `GET /api/users/profile`, `PATCH /api/users/profile` | Owner | Read and update permitted profile settings without allowing role or suspension self-escalation. |
+| `GET /api/admin/dashboard`, `PATCH /api/admin/reports/:type/:id`, `PATCH /api/admin/users/:uid`, `PATCH /api/admin/verifications/:id/review` | Admin Only | Admin analytics, suspicious report moderation, user suspension/role management, and manual verification review. |
+
+---
+
 ## Environment Variables
 
-Refer to [.env.example](./.env.example) for the full list of backend and frontend environment variables (`PORT`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_*`, and configurable `MATCH_WEIGHT_*` parameters).
+Refer to [.env.example](./.env.example) for the full list of backend and frontend environment variables (`PORT`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_*`, and configurable `MATCH_WEIGHT_*` parameters).
 
 ---
 
@@ -134,15 +165,19 @@ npm test
 # Run individually
 npm run test:server
 npm run test:client
+
+# Production builds
+npm run build:client
+npm run build:server
 ```
 
-Tests cover registration & login validation, route/admin authorization, lost/found submissions, image MIME/size validation, weighted matching calculations, verification privacy redaction, notification deduplication, and full API workflow integration.
+Tests cover registration, login, and session persistence validation (`AuthProvider`), Bearer ID token forwarding, route/admin authorization, lost/found submissions (including Storage fallback `storageWarning`), image MIME/size validation, weighted matching calculations and explainability fields (`explanation`, `potentialDifferences`, `recommendedNextAction`), concurrent orchestrator deduplication, match rejection permissions, verification privacy redaction, notification deduplication, and full API workflow integration.
 
 ---
 
 ## Google Cloud Run Deployment
 
-See [DEPLOY.md](./DEPLOY.md) for step-by-step instructions covering Cloud Build, Secret Manager, `PORT` binding, Firebase Authorized Domains, and live endpoint verification.
+See [DEPLOY.md](./DEPLOY.md) for step-by-step instructions covering Cloud Build, Secret Manager, `PORT` (`8080`) binding, Firebase Admin Application Default Credentials (ADC) targeting database `find-itai`, Firebase Authorized Domains, and live `/api/health` endpoint verification.
 
 ---
 
