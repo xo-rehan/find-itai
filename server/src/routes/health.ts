@@ -28,7 +28,9 @@ export function createHealthRouter(gemini: GeminiService) {
         timestamp: new Date().toISOString(),
         firebase: {
           ...firebaseStatus,
-          databaseId: env.firebaseDatabaseId
+          projectId: env.firebaseProjectId,
+          databaseId: env.firebaseDatabaseId,
+          storageBucket: env.firebaseStorageBucket
         },
         gemini: geminiStatus,
         matchingWeights: env.matchingWeights

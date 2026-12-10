@@ -66,11 +66,19 @@ export const env = {
   clientOrigin: process.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
   geminiModel: resolveGeminiModel(),
-  firebaseProjectId: process.env.FIREBASE_PROJECT_ID ?? '',
+  firebaseProjectId:
+    (
+      process.env.FIREBASE_PROJECT_ID ??
+      process.env.GOOGLE_CLOUD_PROJECT ??
+      process.env.GCLOUD_PROJECT ??
+      ''
+    ).trim() || 'find-it-ai-8d510',
   firebaseDatabaseId: (process.env.FIREBASE_DATABASE_ID ?? '').trim() || 'find-itai',
   firebaseClientEmail: process.env.FIREBASE_CLIENT_EMAIL ?? '',
   firebasePrivateKey: (process.env.FIREBASE_PRIVATE_KEY ?? '').replace(/\\n/g, '\n'),
-  firebaseStorageBucket: process.env.FIREBASE_STORAGE_BUCKET ?? '',
+  firebaseStorageBucket:
+    (process.env.FIREBASE_STORAGE_BUCKET ?? '').trim() ||
+    'find-it-ai-8d510.firebasestorage.app',
   googleApplicationCredentials: process.env.GOOGLE_APPLICATION_CREDENTIALS ?? '',
   matchingWeights: buildWeights()
 };
