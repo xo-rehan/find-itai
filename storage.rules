@@ -8,8 +8,10 @@ service firebase.storage {
     }
 
     // Item photographs: items/{folder}/{userId}/{fileName}
+    // Strictly scoped to the owning userId for client SDK access; matched thumbnails
+    // are served via signed/tokenized download URLs returned through authorized match endpoints.
     match /items/{folder}/{userId}/{fileName} {
-      allow read: if request.auth != null;
+      allow read: if request.auth != null && request.auth.uid == userId;
       allow create, update: if request.auth != null
         && request.auth.uid == userId
         && folder in ['lost', 'found', 'avatars']

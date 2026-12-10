@@ -268,59 +268,99 @@ export function createItemsRouter(
     }
   );
 
-  // GET /api/items/lost
+  // GET /api/items/lost (owners see their own reports; admins may pass ?mine=false for all)
   router.get('/lost', async (req, res, next) => {
     try {
       const user = req.user!;
-      const mine = req.query.mine === 'true';
+      const wantsAll = req.query.mine === 'false';
+      if (wantsAll && user.role !== 'admin') {
+        throw new ApiError(
+          403,
+          'Only administrators can list reports belonging to other users.',
+          'FORBIDDEN'
+        );
+      }
+
       const category = typeof req.query.category === 'string' ? req.query.category : undefined;
       const status = typeof req.query.status === 'string' ? req.query.status : undefined;
       const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 50)));
 
       const items = await store.listLostItems({
-        userId: mine ? user.uid : undefined,
+        userId: user.role === 'admin' && wantsAll ? undefined : user.uid,
         category,
         status,
         limit
       });
 
-      const sanitized = items.map((item) => {
-        if (item.userId === user.uid || user.role === 'admin') return item;
-        // Strip private contact preferences & sensitive notes from non-owners
-        const { contactPreferences: _cp, additionalNotes: _notes, ...publicFields } = item;
-        return publicFields;
-      });
-
-      return res.json({ success: true, data: sanitized });
+      return res.json({ success: true, data: items });
     } catch (err) {
       return next(err);
     }
   });
 
-  // GET /api/items/found
+  // GET /api/items/lost/:id
+  router.get('/lost/:id', async (req, res, next) => {
+    try {
+      const user = req.user!;
+      const item = await store.getLostItem(String(req.params.id));
+      if (!item) throw new ApiError(404, 'Lost item report not found.', 'NOT_FOUND');
+      if (item.userId !== user.uid && user.role !== 'admin') {
+        throw new ApiError(
+          403,
+          'You do not have permission to view another user\'s private report.',
+          'FORBIDDEN'
+        );
+      }
+      return res.json({ success: true, data: item });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // GET /api/items/found (owners see their own reports; admins may pass ?mine=false for all)
   router.get('/found', async (req, res, next) => {
     try {
       const user = req.user!;
-      const mine = req.query.mine === 'true';
+      const wantsAll = req.query.mine === 'false';
+      if (wantsAll && user.role !== 'admin') {
+        throw new ApiError(
+          403,
+          'Only administrators can list reports belonging to other users.',
+          'FORBIDDEN'
+        );
+      }
+
       const category = typeof req.query.category === 'string' ? req.query.category : undefined;
       const status = typeof req.query.status === 'string' ? req.query.status : undefined;
       const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 50)));
 
       const items = await store.listFoundItems({
-        userId: mine ? user.uid : undefined,
+        userId: user.role === 'admin' && wantsAll ? undefined : user.uid,
         category,
         status,
         limit
       });
 
-      const sanitized = items.map((item) => {
-        if (item.userId === user.uid || user.role === 'admin') return item;
-        // Never leak finder's private notes used for verification
-        const { additionalNotes: _notes, ...publicFields } = item;
-        return publicFields;
-      });
+      return res.json({ success: true, data: items });
+    } catch (err) {
+      return next(err);
+    }
+  });
 
-      return res.json({ success: true, data: sanitized });
+  // GET /api/items/found/:id
+  router.get('/found/:id', async (req, res, next) => {
+    try {
+      const user = req.user!;
+      const item = await store.getFoundItem(String(req.params.id));
+      if (!item) throw new ApiError(404, 'Found item report not found.', 'NOT_FOUND');
+      if (item.userId !== user.uid && user.role !== 'admin') {
+        throw new ApiError(
+          403,
+          'You do not have permission to view another user\'s private report.',
+          'FORBIDDEN'
+        );
+      }
+      return res.json({ success: true, data: item });
     } catch (err) {
       return next(err);
     }

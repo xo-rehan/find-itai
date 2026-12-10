@@ -136,13 +136,41 @@ describe('FINDIT AI Backend API Integration & Security', () => {
     expect(foundRes.status).toBe(201);
     expect(foundRes.body.data.matches.length).toBeGreaterThanOrEqual(1);
 
+    const lostId = lostRes.body.data.item.id;
+    const foundId = foundRes.body.data.item.id;
     const matchId = foundRes.body.data.matches[0].id;
 
-    // 3. Unrelated user cannot view match or verification
+    // 3. Unrelated user cannot view match, private reports, or verification
     const unauthMatch = await request(app)
       .get(`/api/matches/${matchId}`)
       .set('Authorization', 'Bearer other-token');
     expect(unauthMatch.status).toBe(403);
+
+    const otherListLost = await request(app)
+      .get('/api/items/lost')
+      .set('Authorization', 'Bearer other-token');
+    expect(otherListLost.status).toBe(200);
+    expect(otherListLost.body.data).toHaveLength(0);
+
+    const otherLostAll = await request(app)
+      .get('/api/items/lost?mine=false')
+      .set('Authorization', 'Bearer other-token');
+    expect(otherLostAll.status).toBe(403);
+
+    const otherLostById = await request(app)
+      .get(`/api/items/lost/${lostId}`)
+      .set('Authorization', 'Bearer other-token');
+    expect(otherLostById.status).toBe(403);
+
+    const otherFoundById = await request(app)
+      .get(`/api/items/found/${foundId}`)
+      .set('Authorization', 'Bearer other-token');
+    expect(otherFoundById.status).toBe(403);
+
+    const otherVerifById = await request(app)
+      .get(`/api/verifications/${matchId}`)
+      .set('Authorization', 'Bearer other-token');
+    expect(otherVerifById.status).toBe(403);
 
     // 4. Owner fetches verification questions and submits private answers
     const ownerVerifGet = await request(app)

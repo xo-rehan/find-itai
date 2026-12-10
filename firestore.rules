@@ -33,25 +33,29 @@ service cloud.firestore {
     //      - category: string (required, ItemCategory enum)
     //      - description: string (required, 1..1500 chars)
     //      - imageURL: string (optional, valid URL or '', <= 2048 chars)
-    //      - storagePath: string (optional, scoped to items/(lost|found)/{userId}/{file}, <= 500 chars)
-    //      - imageAnalysis: map (optional, ImageAnalysis schema)
+    //      - storagePath: string (optional, scoped to items/lost/{userId}/{file}, <= 500 chars)
+    //      - imageAnalysis: map (optional, ImageAnalysis schema, immutable to non-admins)
     //      - colour: string (optional, <= 60 chars)
     //      - brand: string (optional, <= 80 chars)
     //      - characteristics: list<string> (required, <= 15 items, each <= 100 chars)
     //      - lostAt: string (required, 4..60 chars)
     //      - location: string (required, 2..180 chars)
-    //      - additionalNotes: string (optional, <= 800 chars)
-    //      - contactPreferences: map (optional, { inApp: bool, email: bool, phone?: string(<=30) })
-    //      - status: string (required, ItemStatus enum; non-admins create 'open' and cannot un-flag)
+    //      - additionalNotes: string (optional, <= 800 chars; private)
+    //      - contactPreferences: map (optional, { inApp: bool, email: bool, phone?: string(<=30) }; PII)
+    //      - status: string (required, ItemStatus enum; non-admins create 'open' and cannot un-flag or self-recover)
     //      - flagReason: string (optional, <= 300 chars; admin-only modification)
     //      - createdAt: string (ISO-8601) or timestamp (required, immutable)
     //      - updatedAt: string (ISO-8601) or timestamp (required)
+    //    Access: Strict owner-only (userId == auth.uid) or admin read.
     //
     // 3. Collection: found_items/{id}
     //    Document ID: report ID
     //    Fields: Same as lost_items except:
     //      - foundAt: string (required, 4..60 chars) instead of lostAt
     //      - safeHandoverLocation: string (optional, <= 180 chars) instead of contactPreferences
+    //      - storagePath scoped to items/found/{userId}/{file}
+    //      - additionalNotes: private finder verification clues
+    //    Access: Strict owner-only (userId == auth.uid) or admin read.
     //
     // 4. Collection: matches/{id}
     //    Document ID: match ID
@@ -150,13 +154,12 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isAuthenticated() && (
+      return isActiveUser() && (
         request.auth.token.get('admin', false) == true ||
         request.auth.token.get('role', '') == 'admin' ||
         (
           exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin' &&
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isSuspended', false) != true
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin'
         )
       );
     }
@@ -195,11 +198,21 @@ service cloud.firestore {
       return url is string &&
              url.size() >= 8 &&
              url.size() <= 2048 &&
-             (url.matches('^https://.*') || url.matches('^http://.*'));
+             (url.matches('^https://[^\\s]+$') || url.matches('^http://[^\\s]+$'));
     }
 
     function isOptionalUrlOrEmpty(data, field) {
       return !(field in data) || data[field] == '' || isValidUrl(data[field]);
+    }
+
+    function isValidItemStoragePath(path, folder, userId) {
+      return isStringBounds(path, 1, 500) &&
+             !path.matches('.*\\.\\..*') &&
+             path.split('/').size() == 4 &&
+             path.split('/')[0] == 'items' &&
+             path.split('/')[1] == folder &&
+             path.split('/')[2] == userId &&
+             path.split('/')[3].matches('^[a-zA-Z0-9._-]+$');
     }
 
     function isValidEmail(email) {
@@ -213,7 +226,7 @@ service cloud.firestore {
       return dateStr is string &&
              dateStr.size() >= 19 &&
              dateStr.size() <= 40 &&
-             dateStr.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$');
+             dateStr.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$');
     }
 
     function isValidTimestampValue(val) {
@@ -369,15 +382,13 @@ service cloud.firestore {
              data.id == docId &&
              isStringBounds(data.id, 1, 128) &&
              isStringBounds(data.userId, 1, 128) &&
+             !data.userId.matches('.*/.*') &&
              isOptionalStringBounds(data, 'reporterName', 0, 100) &&
              isStringBounds(data.itemName, 2, 120) &&
              isValidCategory(data.category) &&
              isStringBounds(data.description, 1, 1500) &&
              isOptionalUrlOrEmpty(data, 'imageURL') &&
-             (!('storagePath' in data) || (
-               isStringBounds(data.storagePath, 1, 500) &&
-               data.storagePath.matches('^items/lost/' + data.userId + '/[a-zA-Z0-9._-]+$')
-             )) &&
+             (!('storagePath' in data) || isValidItemStoragePath(data.storagePath, 'lost', data.userId)) &&
              (!('imageAnalysis' in data) || isValidImageAnalysis(data.imageAnalysis)) &&
              isOptionalStringBounds(data, 'colour', 0, 60) &&
              isOptionalStringBounds(data, 'brand', 0, 80) &&
@@ -407,15 +418,13 @@ service cloud.firestore {
              data.id == docId &&
              isStringBounds(data.id, 1, 128) &&
              isStringBounds(data.userId, 1, 128) &&
+             !data.userId.matches('.*/.*') &&
              isOptionalStringBounds(data, 'reporterName', 0, 100) &&
              isStringBounds(data.itemName, 2, 120) &&
              isValidCategory(data.category) &&
              isStringBounds(data.description, 1, 1500) &&
              isOptionalUrlOrEmpty(data, 'imageURL') &&
-             (!('storagePath' in data) || (
-               isStringBounds(data.storagePath, 1, 500) &&
-               data.storagePath.matches('^items/found/' + data.userId + '/[a-zA-Z0-9._-]+$')
-             )) &&
+             (!('storagePath' in data) || isValidItemStoragePath(data.storagePath, 'found', data.userId)) &&
              (!('imageAnalysis' in data) || isValidImageAnalysis(data.imageAnalysis)) &&
              isOptionalStringBounds(data, 'colour', 0, 60) &&
              isOptionalStringBounds(data, 'brand', 0, 80) &&
@@ -653,10 +662,10 @@ service cloud.firestore {
 
       allow create: if isAuthenticated() &&
                        isValidUser(request.resource.data, uid) &&
-                       uidUnchanged() &&
                        (
                          (
                            isOwner(uid) &&
+                           uidUnchanged() &&
                            isNotSuspended() &&
                            request.resource.data.role == 'user' &&
                            request.resource.data.get('isSuspended', false) == false
@@ -672,20 +681,29 @@ service cloud.firestore {
                          (
                            isOwner(uid) &&
                            isNotSuspended() &&
-                           areImmutableFieldsUnchanged(['role', 'isSuspended'])
+                           areImmutableFieldsUnchanged(['role', 'isSuspended']) &&
+                           (
+                             request.resource.data.email == resource.data.email ||
+                             request.resource.data.email == request.auth.token.get('email', '')
+                           )
                          ) ||
-                         isAdmin()
+                         (
+                           isAdmin() &&
+                           !(uid == request.auth.uid && request.resource.data.get('isSuspended', false) == true)
+                         )
                        );
 
       allow delete: if isAdmin();
     }
 
     // 2. lost_items/{id}
-    // Authenticated active users can read and create (with userId == auth.uid).
+    // Strictly owner-only (userId == auth.uid) or admin read because reports
+    // contain private contactPreferences (including phone) and additionalNotes.
+    // Cross-user AI matching and sanitized match views run via Express + Admin SDK.
     // Owners can update/delete their own unflagged reports without tampering with
-    // id/userId/createdAt/flagReason; admins can moderate status and flagReason.
+    // id/userId/createdAt/flagReason/imageAnalysis; admins can moderate status and flagReason.
     match /lost_items/{id} {
-      allow read: if isActiveUser() || isAdmin();
+      allow read: if (isActiveUser() && resource.data.userId == request.auth.uid) || isAdmin();
 
       allow create: if isValidLostItem(request.resource.data, id) &&
                        (
@@ -706,20 +724,33 @@ service cloud.firestore {
                            resource.data.userId == request.auth.uid &&
                            resource.data.status != 'flagged' &&
                            request.resource.data.status != 'flagged' &&
-                           areImmutableFieldsUnchanged(['flagReason'])
+                           (
+                             request.resource.data.status == resource.data.status ||
+                             (
+                               resource.data.status in ['open', 'matched', 'verifying', 'withdrawn'] &&
+                               request.resource.data.status in ['open', 'withdrawn']
+                             )
+                           ) &&
+                           areImmutableFieldsUnchanged(['flagReason', 'imageAnalysis'])
                          ) ||
                          isAdmin()
                        );
 
-      allow delete: if (isActiveUser() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow delete: if (
+        isActiveUser() &&
+        resource.data.userId == request.auth.uid &&
+        resource.data.status != 'flagged'
+      ) || isAdmin();
     }
 
     // 3. found_items/{id}
-    // Authenticated active users can read and create (with userId == auth.uid).
+    // Strictly owner-only (userId == auth.uid) or admin read because found reports
+    // contain private additionalNotes used for ownership verification.
+    // Cross-user AI matching and sanitized match views run via Express + Admin SDK.
     // Owners can update/delete their own unflagged reports without tampering with
-    // id/userId/createdAt/flagReason; admins can moderate status and flagReason.
+    // id/userId/createdAt/flagReason/imageAnalysis; admins can moderate status and flagReason.
     match /found_items/{id} {
-      allow read: if isActiveUser() || isAdmin();
+      allow read: if (isActiveUser() && resource.data.userId == request.auth.uid) || isAdmin();
 
       allow create: if isValidFoundItem(request.resource.data, id) &&
                        (
@@ -740,12 +771,23 @@ service cloud.firestore {
                            resource.data.userId == request.auth.uid &&
                            resource.data.status != 'flagged' &&
                            request.resource.data.status != 'flagged' &&
-                           areImmutableFieldsUnchanged(['flagReason'])
+                           (
+                             request.resource.data.status == resource.data.status ||
+                             (
+                               resource.data.status in ['open', 'matched', 'verifying', 'withdrawn'] &&
+                               request.resource.data.status in ['open', 'withdrawn']
+                             )
+                           ) &&
+                           areImmutableFieldsUnchanged(['flagReason', 'imageAnalysis'])
                          ) ||
                          isAdmin()
                        );
 
-      allow delete: if (isActiveUser() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow delete: if (
+        isActiveUser() &&
+        resource.data.userId == request.auth.uid &&
+        resource.data.status != 'flagged'
+      ) || isAdmin();
     }
 
     // 4. matches/{id}
@@ -776,9 +818,18 @@ service cloud.firestore {
                            resource.data.lostUserId == request.auth.uid &&
                            resource.data.status == 'potential' &&
                            request.resource.data.status in ['verifying', 'dismissed'] &&
-                           request.resource.data.verificationStatus in [
-                             'pending', 'awaiting_owner', 'submitted', 'needs_human_review'
-                           ] &&
+                           (
+                             (
+                               request.resource.data.status == 'verifying' &&
+                               request.resource.data.verificationStatus in [
+                                 'pending', 'awaiting_owner', 'submitted', 'needs_human_review'
+                               ]
+                             ) ||
+                             (
+                               request.resource.data.status == 'dismissed' &&
+                               areImmutableFieldsUnchanged(['verificationStatus'])
+                             )
+                           ) &&
                            areImmutableFieldsUnchanged(['humanConfirmedBy']) &&
                            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                              'status', 'verificationStatus', 'updatedAt'
@@ -787,15 +838,19 @@ service cloud.firestore {
                          (
                            isActiveUser() &&
                            resource.data.foundUserId == request.auth.uid &&
-                           resource.data.status in ['potential', 'verifying', 'confirmed'] &&
-                           request.resource.data.status in ['handed_over', 'dismissed'] &&
                            (
                              (
+                               resource.data.status in ['verifying', 'confirmed'] &&
+                               resource.data.verificationStatus in [
+                                 'submitted', 'needs_human_review', 'owner_verified'
+                               ] &&
                                request.resource.data.status == 'handed_over' &&
                                request.resource.data.verificationStatus == 'handover_confirmed' &&
                                request.resource.data.get('humanConfirmedBy', '') == request.auth.uid
                              ) ||
                              (
+                               resource.data.status in ['potential', 'verifying', 'confirmed'] &&
+                               resource.data.verificationStatus != 'handover_confirmed' &&
                                request.resource.data.status == 'dismissed' &&
                                areImmutableFieldsUnchanged(['verificationStatus', 'humanConfirmedBy'])
                              )
@@ -839,7 +894,7 @@ service cloud.firestore {
                            isActiveUser() &&
                            resource.data.ownerUserId == request.auth.uid &&
                            resource.data.status in ['awaiting_owner', 'submitted', 'needs_human_review'] &&
-                           request.resource.data.status in ['awaiting_owner', 'submitted', 'needs_human_review'] &&
+                           request.resource.data.status in ['submitted', 'needs_human_review'] &&
                            areImmutableFieldsUnchanged([
                              'questions', 'assessment', 'attempts',
                              'reviewedBy', 'reviewNotes', 'reviewedAt'
@@ -855,6 +910,7 @@ service cloud.firestore {
                            resource.data.status in ['submitted', 'needs_human_review', 'owner_verified'] &&
                            request.resource.data.status == 'handover_confirmed' &&
                            request.resource.data.get('reviewedBy', '') == request.auth.uid &&
+                           'reviewedAt' in request.resource.data &&
                            areImmutableFieldsUnchanged([
                              'questions', 'privateAnswers', 'assessment',
                              'attempts', 'reviewNotes'
