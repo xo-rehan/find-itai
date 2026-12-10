@@ -330,7 +330,7 @@ export function createItemsRouter(
   router.patch('/lost/:id', validateBody(UpdateItemSchema), async (req, res, next) => {
     try {
       const user = req.user!;
-      const existing = await store.getLostItem(req.params.id);
+      const existing = await store.getLostItem(String(req.params.id));
       if (!existing) throw new ApiError(404, 'Lost item report not found.', 'NOT_FOUND');
       if (existing.userId !== user.uid && user.role !== 'admin') {
         throw new ApiError(403, 'You can only edit your own reports.', 'FORBIDDEN');
@@ -357,7 +357,7 @@ export function createItemsRouter(
   router.patch('/found/:id', validateBody(UpdateItemSchema), async (req, res, next) => {
     try {
       const user = req.user!;
-      const existing = await store.getFoundItem(req.params.id);
+      const existing = await store.getFoundItem(String(req.params.id));
       if (!existing) throw new ApiError(404, 'Found item report not found.', 'NOT_FOUND');
       if (existing.userId !== user.uid && user.role !== 'admin') {
         throw new ApiError(403, 'You can only edit your own reports.', 'FORBIDDEN');
@@ -374,7 +374,7 @@ export function createItemsRouter(
   router.delete('/lost/:id', async (req, res, next) => {
     try {
       const user = req.user!;
-      const existing = await store.getLostItem(req.params.id);
+      const existing = await store.getLostItem(String(req.params.id));
       if (!existing) throw new ApiError(404, 'Lost item report not found.', 'NOT_FOUND');
       if (existing.userId !== user.uid && user.role !== 'admin') {
         throw new ApiError(403, 'You can only delete your own reports.', 'FORBIDDEN');
@@ -391,7 +391,7 @@ export function createItemsRouter(
   router.delete('/found/:id', async (req, res, next) => {
     try {
       const user = req.user!;
-      const existing = await store.getFoundItem(req.params.id);
+      const existing = await store.getFoundItem(String(req.params.id));
       if (!existing) throw new ApiError(404, 'Found item report not found.', 'NOT_FOUND');
       if (existing.userId !== user.uid && user.role !== 'admin') {
         throw new ApiError(403, 'You can only delete your own reports.', 'FORBIDDEN');

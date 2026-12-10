@@ -75,7 +75,8 @@ export function createAdminRouter(
     validateBody(ModerateReportSchema),
     async (req, res, next) => {
       try {
-        const { type, id } = req.params;
+        const type = String(req.params.type);
+        const id = String(req.params.id);
         const body = req.body as z.infer<typeof ModerateReportSchema>;
 
         if (type !== 'lost' && type !== 'found') {
@@ -120,17 +121,18 @@ export function createAdminRouter(
     async (req, res, next) => {
       try {
         const body = req.body as z.infer<typeof AdminUserPatchSchema>;
-        if (req.params.uid === req.user!.uid && body.isSuspended) {
+        const uid = String(req.params.uid);
+        if (uid === req.user!.uid && body.isSuspended) {
           throw new ApiError(400, 'Administrators cannot suspend themselves.', 'INVALID_ACTION');
         }
-        const updated = await store.updateUser(req.params.uid, body);
+        const updated = await store.updateUser(uid, body);
         if (!updated) throw new ApiError(404, 'User not found.', 'NOT_FOUND');
 
         await store.logActivity({
           userId: req.user!.uid,
           action: 'admin_updated_user',
           relatedEntity: 'user',
-          entityId: req.params.uid,
+          entityId: uid,
           metadata: body,
           timestamp: new Date().toISOString()
         });
@@ -148,7 +150,7 @@ export function createAdminRouter(
     async (req, res, next) => {
       try {
         const body = req.body as z.infer<typeof AdminReviewVerificationSchema>;
-        const verification = await store.getVerification(req.params.id);
+        const verification = await store.getVerification(String(req.params.id));
         if (!verification) {
           throw new ApiError(404, 'Verification record not found.', 'NOT_FOUND');
         }

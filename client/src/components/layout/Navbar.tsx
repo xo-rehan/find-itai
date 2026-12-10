@@ -56,18 +56,25 @@ export function Navbar() {
 
         <div className="hidden items-center gap-3 md:flex">
           {firebaseUser ? (
-            <Link to="/dashboard">
-              <Button size="sm">Go to Dashboard</Button>
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-electric-600 to-electric-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:from-electric-700 hover:to-navy-800"
+            >
+              Go to Dashboard
             </Link>
           ) : (
             <>
-              <Link to="/login">
-                <Button variant="ghost" size="sm">
-                  Sign In
-                </Button>
+              <Link
+                to="/login"
+                className="inline-flex items-center justify-center rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              >
+                Sign In
               </Link>
-              <Link to="/register">
-                <Button size="sm">Get Started</Button>
+              <Link
+                to="/register"
+                className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-electric-600 to-electric-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:from-electric-700 hover:to-navy-800"
+              >
+                Get Started
               </Link>
             </>
           )}

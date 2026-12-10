@@ -1,15 +1,15 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProtectedRoute } from '../components/layout/ProtectedRoute';
 import { ImageUploadField, validateImageFile } from '../components/ui/ImageUploadField';
 import { ToastProvider } from '../contexts/ToastContext';
 import { LandingPage } from '../pages/LandingPage';
 import { LoginPage } from '../pages/LoginPage';
 import { RegisterPage } from '../pages/RegisterPage';
+import { ReportLostPage } from '../pages/ReportLostPage';
 
-// Mock AuthContext cleanly for UI tests
 const mockUseAuth = vi.fn();
 vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => mockUseAuth(),
@@ -17,6 +17,10 @@ vi.mock('../contexts/AuthContext', () => ({
 }));
 
 describe('FINDIT AI Frontend Components & Flows', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('validates registration fields (name, email, password length, password confirmation)', async () => {
     mockUseAuth.mockReturnValue({
       register: vi.fn(),
@@ -72,18 +76,20 @@ describe('FINDIT AI Frontend Components & Flows', () => {
     await user.type(screen.getByLabelText(/Password/i), 'secret123');
     await user.click(screen.getByRole('button', { name: /Sign In/i }));
 
-    await waitFor(() => expect(loginMock).toHaveBeenCalledWith('student@campus.edu', 'secret123'));
+    await waitFor(() =>
+      expect(loginMock).toHaveBeenCalledWith('student@campus.edu', 'secret123')
+    );
     expect(screen.getByRole('alert')).toHaveTextContent(/Invalid credentials/i);
   });
 
-  it('redirects unauthenticated users from protected routes and blocks non-admins from Admin Console', () => {
+  it('redirects unauthenticated users from protected routes to /login', () => {
     mockUseAuth.mockReturnValue({
       firebaseUser: null,
       profile: null,
       loading: false
     });
 
-    const { rerender } = render(
+    render(
       <MemoryRouter initialEntries={['/dashboard']}>
         <Routes>
           <Route path="/login" element={<div>Login Screen</div>} />
@@ -98,16 +104,18 @@ describe('FINDIT AI Frontend Components & Flows', () => {
         </Routes>
       </MemoryRouter>
     );
-    expect(screen.getByText('Login Screen')).toBeInTheDocument();
 
-    // Authenticated regular user trying to visit /admin
+    expect(screen.getByText('Login Screen')).toBeInTheDocument();
+  });
+
+  it('blocks non-admin users from accessing Admin Console', () => {
     mockUseAuth.mockReturnValue({
       firebaseUser: { uid: 'u1' },
       profile: { uid: 'u1', role: 'user' },
       loading: false
     });
 
-    rerender(
+    render(
       <MemoryRouter initialEntries={['/admin']}>
         <Routes>
           <Route path="/dashboard" element={<div>User Dashboard</div>} />
@@ -122,6 +130,7 @@ describe('FINDIT AI Frontend Components & Flows', () => {
         </Routes>
       </MemoryRouter>
     );
+
     expect(screen.getByText('User Dashboard')).toBeInTheDocument();
   });
 
@@ -141,7 +150,84 @@ describe('FINDIT AI Frontend Components & Flows', () => {
     expect(screen.getByText(/Click to upload item photo/i)).toBeInTheDocument();
   });
 
-  it('renders LandingPage branding, CTAs, and clearly labeled sample testimonials', () => {
+  it('validates lost item form fields and submits via API', async () => {
+    mockUseAuth.mockReturnValue({
+      firebaseUser: { uid: 'u1' },
+      profile: { uid: 'u1', name: 'Alex', email: 'alex@campus.edu', role: 'user' },
+      logout: vi.fn()
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (String(url).includes('/notifications')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ success: true, data: [] })
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: {
+              item: {
+                id: 'lost-1',
+                itemName: 'Blue Backpack',
+                category: 'bags_luggage',
+                description: 'Navy blue backpack with laptop sleeve.',
+                characteristics: ['keychain'],
+                location: 'Library',
+                status: 'open',
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                imageAnalysis: {
+                  summary: 'Structured summary for Blue Backpack',
+                  visibleCharacteristics: ['keychain'],
+                  improvedDescription: 'Navy blue backpack with laptop sleeve.',
+                  confidence: 'medium',
+                  usedGemini: false,
+                  analyzedAt: new Date().toISOString()
+                }
+              },
+              matches: [],
+              pipelineTrace: {
+                detection: { status: 'fallback', usedGemini: false },
+                matching: { candidatesEvaluated: 0, matchesCreated: 0 }
+              }
+            }
+          })
+        });
+      })
+    );
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <ReportLostPage />
+        </ToastProvider>
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByRole('button', { name: /Submit Lost Report/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/at least 2 characters/i);
+
+    await user.type(screen.getByLabelText(/Item Name/i), 'Blue Backpack');
+    await user.type(
+      screen.getByLabelText(/Detailed Description/i),
+      'Navy blue backpack with laptop sleeve and keychain.'
+    );
+    await user.type(screen.getByLabelText(/Approximate Lost Date/i), '2026-12-10');
+    await user.type(screen.getByLabelText(/Last Seen Location/i), 'Central Library');
+    await user.click(screen.getByRole('button', { name: /Submit Lost Report/i }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/Report Saved & Analyzed/i)).toBeInTheDocument()
+    );
+  });
+
+  it('renders LandingPage branding, CTAs, and clearly labeled sample testimonials', async () => {
     mockUseAuth.mockReturnValue({ firebaseUser: null });
     vi.stubGlobal(
       'fetch',
@@ -166,6 +252,11 @@ describe('FINDIT AI Frontend Components & Flows', () => {
       </MemoryRouter>
     );
 
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Awaiting live Firebase database connection/i)
+      ).toBeInTheDocument()
+    );
     expect(screen.getByText(/Lost something\?/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Report Lost Item/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Report Found Item/i).length).toBeGreaterThan(0);
