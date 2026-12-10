@@ -1,0 +1,903 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file assumes the following 7 collections:
+    //
+    // 1. Collection: users/{uid}
+    //    Document ID: Firebase Auth UID
+    //    Fields:
+    //      - uid: string (required, immutable, must equal {uid}, 1..128 chars)
+    //      - name: string (required, 1..80 chars)
+    //      - email: string (required, valid email, 3..254 chars) - PII
+    //      - photoURL: string (optional, valid http/https URL or '', <= 2048 chars)
+    //      - institution: string (optional, <= 120 chars)
+    //      - contactPreferences: map (optional, { inApp: bool, email: bool, phone?: string(<=30) })
+    //      - role: string (required, 'user' | 'admin'; non-admins can only create 'user' and cannot change)
+    //      - isSuspended: bool (optional; non-admins cannot set true or modify)
+    //      - createdAt: string (ISO-8601) or timestamp (required, immutable)
+    //      - updatedAt: string (ISO-8601) or timestamp (optional)
+    //
+    // 2. Collection: lost_items/{id}
+    //    Document ID: report ID
+    //    Fields:
+    //      - id: string (required, immutable, must equal {id}, 1..128 chars)
+    //      - userId: string (required, immutable, must equal auth.uid on create, 1..128 chars)
+    //      - reporterName: string (optional, <= 100 chars)
+    //      - itemName: string (required, 2..120 chars)
+    //      - category: string (required, ItemCategory enum)
+    //      - description: string (required, 1..1500 chars)
+    //      - imageURL: string (optional, valid URL or '', <= 2048 chars)
+    //      - storagePath: string (optional, scoped to items/(lost|found)/{userId}/{file}, <= 500 chars)
+    //      - imageAnalysis: map (optional, ImageAnalysis schema)
+    //      - colour: string (optional, <= 60 chars)
+    //      - brand: string (optional, <= 80 chars)
+    //      - characteristics: list<string> (required, <= 15 items, each <= 100 chars)
+    //      - lostAt: string (required, 4..60 chars)
+    //      - location: string (required, 2..180 chars)
+    //      - additionalNotes: string (optional, <= 800 chars)
+    //      - contactPreferences: map (optional, { inApp: bool, email: bool, phone?: string(<=30) })
+    //      - status: string (required, ItemStatus enum; non-admins create 'open' and cannot un-flag)
+    //      - flagReason: string (optional, <= 300 chars; admin-only modification)
+    //      - createdAt: string (ISO-8601) or timestamp (required, immutable)
+    //      - updatedAt: string (ISO-8601) or timestamp (required)
+    //
+    // 3. Collection: found_items/{id}
+    //    Document ID: report ID
+    //    Fields: Same as lost_items except:
+    //      - foundAt: string (required, 4..60 chars) instead of lostAt
+    //      - safeHandoverLocation: string (optional, <= 180 chars) instead of contactPreferences
+    //
+    // 4. Collection: matches/{id}
+    //    Document ID: match ID
+    //    Fields:
+    //      - id: string (required, immutable, must equal {id}, 1..128 chars)
+    //      - lostItemId: string (required, immutable, 1..128 chars)
+    //      - foundItemId: string (required, immutable, 1..128 chars)
+    //      - lostUserId: string (required, immutable, 1..128 chars)
+    //      - foundUserId: string (required, immutable, 1..128 chars)
+    //      - similarityScore: number (required, 0..100, immutable to non-admins)
+    //      - scoreBreakdown: map (required, ScoreBreakdown schema, immutable to non-admins)
+    //      - matchingReasons: list<string> (required, <= 10 items, each <= 250 chars, immutable to non-admins)
+    //      - locationCompatibility: string (required, 1..300 chars, immutable to non-admins)
+    //      - timeCompatibility: string (required, 1..300 chars, immutable to non-admins)
+    //      - verificationStatus: string (required, VerificationStatus | 'pending')
+    //      - status: string (required, MatchStatus enum)
+    //      - isEstimatedScore: bool (required, must be true, immutable)
+    //      - humanConfirmedBy: string (optional, 1..128 chars)
+    //      - createdAt: string (ISO-8601) or timestamp (required, immutable)
+    //      - updatedAt: string (ISO-8601) or timestamp (required)
+    //
+    // 5. Collection: verifications/{id}
+    //    Document ID: verification ID
+    //    Fields:
+    //      - id: string (required, immutable, must equal {id}, 1..128 chars)
+    //      - matchId: string (required, immutable, 1..128 chars)
+    //      - lostItemId: string (required, immutable, 1..128 chars)
+    //      - foundItemId: string (required, immutable, 1..128 chars)
+    //      - ownerUserId: string (required, immutable, 1..128 chars)
+    //      - finderUserId: string (required, immutable, 1..128 chars)
+    //      - questions: list<map> (required, 1..6 VerificationQuestion items)
+    //      - privateAnswers: list<map> (optional, 1..6 VerificationAnswer items; NEVER readable by finderUserId)
+    //      - assessment: map (optional, VerificationAssessment schema)
+    //      - attempts: list<map> (required, <= 20 VerificationAttempt items)
+    //      - status: string (required, VerificationStatus enum)
+    //      - reviewedBy: string (optional, 1..128 chars)
+    //      - reviewNotes: string (optional, <= 400 chars)
+    //      - reviewedAt: string (ISO-8601) or timestamp (optional)
+    //      - createdAt: string (ISO-8601) or timestamp (required, immutable)
+    //      - updatedAt: string (ISO-8601) or timestamp (required)
+    //
+    // 6. Collection: notifications/{id}
+    //    Document ID: notification ID
+    //    Fields:
+    //      - id: string (required, immutable, must equal {id}, 1..128 chars)
+    //      - userId: string (required, immutable, 1..128 chars)
+    //      - type: string (required, NotificationType enum, immutable)
+    //      - title: string (required, 1..160 chars, immutable)
+    //      - message: string (required, 1..600 chars, immutable)
+    //      - relatedItemId: string (optional, 1..128 chars, immutable)
+    //      - relatedMatchId: string (optional, 1..128 chars, immutable)
+    //      - dedupeKey: string (required, 1..200 chars, immutable)
+    //      - isRead: bool (required; only field updatable by owning user)
+    //      - createdAt: string (ISO-8601) or timestamp (required, immutable)
+    //
+    // 7. Collection: activity_logs/{id}
+    //    Document ID: log ID
+    //    Fields:
+    //      - id: string (required, 1..128 chars)
+    //      - userId: string (required, 1..128 chars)
+    //      - action: string (required, 1..120 chars)
+    //      - relatedEntity: string (required, enum)
+    //      - entityId: string (optional, 1..128 chars)
+    //      - metadata: map (optional)
+    //      - timestamp: string (ISO-8601) or timestamp (required)
+    //    Access: Admin read-only; all client writes denied (written by Admin SDK).
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isNotSuspended() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isSuspended', false) != true;
+    }
+
+    function isActiveUser() {
+      return isAuthenticated() && isNotSuspended();
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') == 'admin' ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin' &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isSuspended', false) != true
+        )
+      );
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isStringBounds(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalStringBounds(data, field, minLen, maxLen) {
+      return !(field in data) || isStringBounds(data[field], minLen, maxLen);
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+             url.size() >= 8 &&
+             url.size() <= 2048 &&
+             (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isOptionalUrlOrEmpty(data, field) {
+      return !(field in data) || data[field] == '' || isValidUrl(data[field]);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() >= 3 &&
+             email.size() <= 254 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() >= 19 &&
+             dateStr.size() <= 40 &&
+             dateStr.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$');
+    }
+
+    function isValidTimestampValue(val) {
+      return val is timestamp || isValidDateString(val);
+    }
+
+    function isValidScore(val) {
+      return val is number && val >= 0 && val <= 100;
+    }
+
+    function isValidCategory(cat) {
+      return cat in [
+        'electronics',
+        'bags_luggage',
+        'wallets_cards',
+        'keys_accessories',
+        'documents_ids',
+        'clothing_wearables',
+        'books_stationery',
+        'sports_gear',
+        'jewelry_watches',
+        'other'
+      ];
+    }
+
+    function isValidItemStatus(status) {
+      return status in ['open', 'matched', 'verifying', 'recovered', 'withdrawn', 'flagged'];
+    }
+
+    function isValidVerificationStatus(status) {
+      return status in [
+        'awaiting_owner',
+        'submitted',
+        'needs_human_review',
+        'owner_verified',
+        'rejected',
+        'handover_confirmed'
+      ];
+    }
+
+    function isValidStringList15(arr, maxLen) {
+      return arr is list && arr.size() <= 15 &&
+        (arr.size() < 1 || isStringBounds(arr[0], 0, maxLen)) &&
+        (arr.size() < 2 || isStringBounds(arr[1], 0, maxLen)) &&
+        (arr.size() < 3 || isStringBounds(arr[2], 0, maxLen)) &&
+        (arr.size() < 4 || isStringBounds(arr[3], 0, maxLen)) &&
+        (arr.size() < 5 || isStringBounds(arr[4], 0, maxLen)) &&
+        (arr.size() < 6 || isStringBounds(arr[5], 0, maxLen)) &&
+        (arr.size() < 7 || isStringBounds(arr[6], 0, maxLen)) &&
+        (arr.size() < 8 || isStringBounds(arr[7], 0, maxLen)) &&
+        (arr.size() < 9 || isStringBounds(arr[8], 0, maxLen)) &&
+        (arr.size() < 10 || isStringBounds(arr[9], 0, maxLen)) &&
+        (arr.size() < 11 || isStringBounds(arr[10], 0, maxLen)) &&
+        (arr.size() < 12 || isStringBounds(arr[11], 0, maxLen)) &&
+        (arr.size() < 13 || isStringBounds(arr[12], 0, maxLen)) &&
+        (arr.size() < 14 || isStringBounds(arr[13], 0, maxLen)) &&
+        (arr.size() < 15 || isStringBounds(arr[14], 0, maxLen));
+    }
+
+    function isValidStringList10(arr, maxLen) {
+      return arr is list && arr.size() <= 10 &&
+        (arr.size() < 1 || isStringBounds(arr[0], 0, maxLen)) &&
+        (arr.size() < 2 || isStringBounds(arr[1], 0, maxLen)) &&
+        (arr.size() < 3 || isStringBounds(arr[2], 0, maxLen)) &&
+        (arr.size() < 4 || isStringBounds(arr[3], 0, maxLen)) &&
+        (arr.size() < 5 || isStringBounds(arr[4], 0, maxLen)) &&
+        (arr.size() < 6 || isStringBounds(arr[5], 0, maxLen)) &&
+        (arr.size() < 7 || isStringBounds(arr[6], 0, maxLen)) &&
+        (arr.size() < 8 || isStringBounds(arr[7], 0, maxLen)) &&
+        (arr.size() < 9 || isStringBounds(arr[8], 0, maxLen)) &&
+        (arr.size() < 10 || isStringBounds(arr[9], 0, maxLen));
+    }
+
+    function isValidContactPreferences(cp) {
+      return cp is map &&
+             cp.keys().hasOnly(['inApp', 'email', 'phone']) &&
+             cp.keys().hasAll(['inApp', 'email']) &&
+             cp.inApp is bool &&
+             cp.email is bool &&
+             isOptionalStringBounds(cp, 'phone', 0, 30);
+    }
+
+    function isValidImageAnalysis(ia) {
+      return ia is map &&
+             ia.keys().hasOnly([
+               'summary',
+               'detectedCategory',
+               'detectedBrand',
+               'detectedColour',
+               'visibleCharacteristics',
+               'improvedDescription',
+               'confidence',
+               'usedGemini',
+               'fallbackReason',
+               'analyzedAt'
+             ]) &&
+             ia.keys().hasAll([
+               'summary',
+               'visibleCharacteristics',
+               'improvedDescription',
+               'confidence',
+               'usedGemini',
+               'analyzedAt'
+             ]) &&
+             isStringBounds(ia.summary, 1, 600) &&
+             (!('detectedCategory' in ia) || isValidCategory(ia.detectedCategory)) &&
+             isOptionalStringBounds(ia, 'detectedBrand', 0, 80) &&
+             isOptionalStringBounds(ia, 'detectedColour', 0, 60) &&
+             isValidStringList15(ia.visibleCharacteristics, 120) &&
+             isStringBounds(ia.improvedDescription, 1, 1500) &&
+             ia.confidence in ['high', 'medium', 'low'] &&
+             ia.usedGemini is bool &&
+             isOptionalStringBounds(ia, 'fallbackReason', 0, 400) &&
+             isValidTimestampValue(ia.analyzedAt);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    // 1. User Profile Validator
+    function isValidUser(data, uid) {
+      return hasOnlyAllowedFields([
+               'uid', 'name', 'email', 'photoURL', 'institution',
+               'contactPreferences', 'role', 'isSuspended', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(['uid', 'name', 'email', 'role', 'createdAt']) &&
+             data.uid == uid &&
+             isStringBounds(data.uid, 1, 128) &&
+             isStringBounds(data.name, 1, 80) &&
+             isValidEmail(data.email) &&
+             isOptionalUrlOrEmpty(data, 'photoURL') &&
+             isOptionalStringBounds(data, 'institution', 0, 120) &&
+             (!('contactPreferences' in data) || isValidContactPreferences(data.contactPreferences)) &&
+             data.role in ['user', 'admin'] &&
+             (!('isSuspended' in data) || data.isSuspended is bool) &&
+             isValidTimestampValue(data.createdAt) &&
+             (!('updatedAt' in data) || isValidTimestampValue(data.updatedAt));
+    }
+
+    // 2. Lost Item Validator
+    function isValidLostItem(data, docId) {
+      return hasOnlyAllowedFields([
+               'id', 'userId', 'reporterName', 'itemName', 'category', 'description',
+               'imageURL', 'storagePath', 'imageAnalysis', 'colour', 'brand',
+               'characteristics', 'lostAt', 'location', 'additionalNotes',
+               'contactPreferences', 'status', 'flagReason', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'id', 'userId', 'itemName', 'category', 'description',
+               'characteristics', 'lostAt', 'location', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.id == docId &&
+             isStringBounds(data.id, 1, 128) &&
+             isStringBounds(data.userId, 1, 128) &&
+             isOptionalStringBounds(data, 'reporterName', 0, 100) &&
+             isStringBounds(data.itemName, 2, 120) &&
+             isValidCategory(data.category) &&
+             isStringBounds(data.description, 1, 1500) &&
+             isOptionalUrlOrEmpty(data, 'imageURL') &&
+             (!('storagePath' in data) || (
+               isStringBounds(data.storagePath, 1, 500) &&
+               data.storagePath.matches('^items/lost/' + data.userId + '/[a-zA-Z0-9._-]+$')
+             )) &&
+             (!('imageAnalysis' in data) || isValidImageAnalysis(data.imageAnalysis)) &&
+             isOptionalStringBounds(data, 'colour', 0, 60) &&
+             isOptionalStringBounds(data, 'brand', 0, 80) &&
+             isValidStringList15(data.characteristics, 100) &&
+             isStringBounds(data.lostAt, 4, 60) &&
+             isStringBounds(data.location, 2, 180) &&
+             isOptionalStringBounds(data, 'additionalNotes', 0, 800) &&
+             (!('contactPreferences' in data) || isValidContactPreferences(data.contactPreferences)) &&
+             isValidItemStatus(data.status) &&
+             isOptionalStringBounds(data, 'flagReason', 0, 300) &&
+             isValidTimestampValue(data.createdAt) &&
+             isValidTimestampValue(data.updatedAt);
+    }
+
+    // 3. Found Item Validator
+    function isValidFoundItem(data, docId) {
+      return hasOnlyAllowedFields([
+               'id', 'userId', 'reporterName', 'itemName', 'category', 'description',
+               'imageURL', 'storagePath', 'imageAnalysis', 'colour', 'brand',
+               'characteristics', 'foundAt', 'location', 'safeHandoverLocation',
+               'additionalNotes', 'status', 'flagReason', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'id', 'userId', 'itemName', 'category', 'description',
+               'characteristics', 'foundAt', 'location', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.id == docId &&
+             isStringBounds(data.id, 1, 128) &&
+             isStringBounds(data.userId, 1, 128) &&
+             isOptionalStringBounds(data, 'reporterName', 0, 100) &&
+             isStringBounds(data.itemName, 2, 120) &&
+             isValidCategory(data.category) &&
+             isStringBounds(data.description, 1, 1500) &&
+             isOptionalUrlOrEmpty(data, 'imageURL') &&
+             (!('storagePath' in data) || (
+               isStringBounds(data.storagePath, 1, 500) &&
+               data.storagePath.matches('^items/found/' + data.userId + '/[a-zA-Z0-9._-]+$')
+             )) &&
+             (!('imageAnalysis' in data) || isValidImageAnalysis(data.imageAnalysis)) &&
+             isOptionalStringBounds(data, 'colour', 0, 60) &&
+             isOptionalStringBounds(data, 'brand', 0, 80) &&
+             isValidStringList15(data.characteristics, 100) &&
+             isStringBounds(data.foundAt, 4, 60) &&
+             isStringBounds(data.location, 2, 180) &&
+             isOptionalStringBounds(data, 'safeHandoverLocation', 0, 180) &&
+             isOptionalStringBounds(data, 'additionalNotes', 0, 800) &&
+             isValidItemStatus(data.status) &&
+             isOptionalStringBounds(data, 'flagReason', 0, 300) &&
+             isValidTimestampValue(data.createdAt) &&
+             isValidTimestampValue(data.updatedAt);
+    }
+
+    // 4. Match Validator
+    function isValidScoreBreakdown(sb) {
+      return sb is map &&
+             sb.keys().hasOnly([
+               'characteristics', 'description', 'imageSimilarity',
+               'location', 'time', 'usedGeminiVisualComparison', 'imageMethodNote'
+             ]) &&
+             sb.keys().hasAll([
+               'characteristics', 'description', 'imageSimilarity',
+               'location', 'time', 'usedGeminiVisualComparison', 'imageMethodNote'
+             ]) &&
+             isValidScore(sb.characteristics) &&
+             isValidScore(sb.description) &&
+             isValidScore(sb.imageSimilarity) &&
+             isValidScore(sb.location) &&
+             isValidScore(sb.time) &&
+             sb.usedGeminiVisualComparison is bool &&
+             isStringBounds(sb.imageMethodNote, 1, 300);
+    }
+
+    function isValidMatch(data, docId) {
+      return hasOnlyAllowedFields([
+               'id', 'lostItemId', 'foundItemId', 'lostUserId', 'foundUserId',
+               'similarityScore', 'scoreBreakdown', 'matchingReasons',
+               'locationCompatibility', 'timeCompatibility', 'verificationStatus',
+               'status', 'isEstimatedScore', 'humanConfirmedBy', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'id', 'lostItemId', 'foundItemId', 'lostUserId', 'foundUserId',
+               'similarityScore', 'scoreBreakdown', 'matchingReasons',
+               'locationCompatibility', 'timeCompatibility', 'verificationStatus',
+               'status', 'isEstimatedScore', 'createdAt', 'updatedAt'
+             ]) &&
+             data.id == docId &&
+             isStringBounds(data.id, 1, 128) &&
+             isStringBounds(data.lostItemId, 1, 128) &&
+             isStringBounds(data.foundItemId, 1, 128) &&
+             isStringBounds(data.lostUserId, 1, 128) &&
+             isStringBounds(data.foundUserId, 1, 128) &&
+             data.lostUserId != data.foundUserId &&
+             isValidScore(data.similarityScore) &&
+             isValidScoreBreakdown(data.scoreBreakdown) &&
+             isValidStringList10(data.matchingReasons, 250) &&
+             isStringBounds(data.locationCompatibility, 1, 300) &&
+             isStringBounds(data.timeCompatibility, 1, 300) &&
+             (data.verificationStatus == 'pending' || isValidVerificationStatus(data.verificationStatus)) &&
+             data.status in ['potential', 'verifying', 'confirmed', 'handed_over', 'dismissed'] &&
+             data.isEstimatedScore == true &&
+             isOptionalStringBounds(data, 'humanConfirmedBy', 1, 128) &&
+             isValidTimestampValue(data.createdAt) &&
+             isValidTimestampValue(data.updatedAt);
+    }
+
+    // 5. Verification Validator
+    function isValidVerificationQuestion(q) {
+      return q is map &&
+             q.keys().hasOnly(['id', 'prompt', 'hint', 'focusAttribute']) &&
+             q.keys().hasAll(['id', 'prompt', 'focusAttribute']) &&
+             isStringBounds(q.id, 1, 128) &&
+             isStringBounds(q.prompt, 1, 500) &&
+             isOptionalStringBounds(q, 'hint', 0, 200) &&
+             isStringBounds(q.focusAttribute, 1, 80);
+    }
+
+    function isValidQuestionList(qs) {
+      return qs is list && qs.size() >= 1 && qs.size() <= 6 &&
+        isValidVerificationQuestion(qs[0]) &&
+        (qs.size() < 2 || isValidVerificationQuestion(qs[1])) &&
+        (qs.size() < 3 || isValidVerificationQuestion(qs[2])) &&
+        (qs.size() < 4 || isValidVerificationQuestion(qs[3])) &&
+        (qs.size() < 5 || isValidVerificationQuestion(qs[4])) &&
+        (qs.size() < 6 || isValidVerificationQuestion(qs[5]));
+    }
+
+    function isValidVerificationAnswer(a) {
+      return a is map &&
+             a.keys().hasOnly(['questionId', 'answer']) &&
+             a.keys().hasAll(['questionId', 'answer']) &&
+             isStringBounds(a.questionId, 1, 128) &&
+             isStringBounds(a.answer, 1, 600);
+    }
+
+    function isValidAnswerList(ans) {
+      return ans is list && ans.size() >= 1 && ans.size() <= 6 &&
+        isValidVerificationAnswer(ans[0]) &&
+        (ans.size() < 2 || isValidVerificationAnswer(ans[1])) &&
+        (ans.size() < 3 || isValidVerificationAnswer(ans[2])) &&
+        (ans.size() < 4 || isValidVerificationAnswer(ans[3])) &&
+        (ans.size() < 5 || isValidVerificationAnswer(ans[4])) &&
+        (ans.size() < 6 || isValidVerificationAnswer(ans[5]));
+    }
+
+    function isValidVerificationAssessment(asmt) {
+      return asmt is map &&
+             asmt.keys().hasOnly([
+               'confidence', 'score', 'summary', 'inconsistencies',
+               'recommendation', 'requiresHumanReview', 'usedGemini',
+               'disclaimer', 'assessedAt'
+             ]) &&
+             asmt.keys().hasAll([
+               'confidence', 'score', 'summary', 'inconsistencies',
+               'recommendation', 'requiresHumanReview', 'usedGemini',
+               'disclaimer', 'assessedAt'
+             ]) &&
+             asmt.confidence in ['high', 'medium', 'low'] &&
+             isValidScore(asmt.score) &&
+             isStringBounds(asmt.summary, 1, 600) &&
+             isValidStringList10(asmt.inconsistencies, 250) &&
+             asmt.recommendation in ['likely_owner', 'needs_human_review', 'mismatch_suspected'] &&
+             asmt.requiresHumanReview is bool &&
+             asmt.usedGemini is bool &&
+             isStringBounds(asmt.disclaimer, 1, 400) &&
+             isValidTimestampValue(asmt.assessedAt);
+    }
+
+    function isValidVerificationAttempt(att) {
+      return att is map &&
+             att.keys().hasOnly(['attemptedAt', 'submittedBy', 'assessmentScore', 'recommendation']) &&
+             att.keys().hasAll(['attemptedAt', 'submittedBy', 'assessmentScore', 'recommendation']) &&
+             isValidTimestampValue(att.attemptedAt) &&
+             isStringBounds(att.submittedBy, 1, 128) &&
+             isValidScore(att.assessmentScore) &&
+             isStringBounds(att.recommendation, 1, 60);
+    }
+
+    function isValidAttemptList(atts) {
+      return atts is list && atts.size() <= 20 &&
+        (atts.size() < 1 || isValidVerificationAttempt(atts[0])) &&
+        (atts.size() < 2 || isValidVerificationAttempt(atts[1])) &&
+        (atts.size() < 3 || isValidVerificationAttempt(atts[2])) &&
+        (atts.size() < 4 || isValidVerificationAttempt(atts[3])) &&
+        (atts.size() < 5 || isValidVerificationAttempt(atts[4])) &&
+        (atts.size() < 6 || isValidVerificationAttempt(atts[5])) &&
+        (atts.size() < 7 || isValidVerificationAttempt(atts[6])) &&
+        (atts.size() < 8 || isValidVerificationAttempt(atts[7])) &&
+        (atts.size() < 9 || isValidVerificationAttempt(atts[8])) &&
+        (atts.size() < 10 || isValidVerificationAttempt(atts[9])) &&
+        (atts.size() < 11 || isValidVerificationAttempt(atts[10])) &&
+        (atts.size() < 12 || isValidVerificationAttempt(atts[11])) &&
+        (atts.size() < 13 || isValidVerificationAttempt(atts[12])) &&
+        (atts.size() < 14 || isValidVerificationAttempt(atts[13])) &&
+        (atts.size() < 15 || isValidVerificationAttempt(atts[14])) &&
+        (atts.size() < 16 || isValidVerificationAttempt(atts[15])) &&
+        (atts.size() < 17 || isValidVerificationAttempt(atts[16])) &&
+        (atts.size() < 18 || isValidVerificationAttempt(atts[17])) &&
+        (atts.size() < 19 || isValidVerificationAttempt(atts[18])) &&
+        (atts.size() < 20 || isValidVerificationAttempt(atts[19]));
+    }
+
+    function isValidVerification(data, docId) {
+      return hasOnlyAllowedFields([
+               'id', 'matchId', 'lostItemId', 'foundItemId',
+               'ownerUserId', 'finderUserId', 'questions', 'privateAnswers',
+               'assessment', 'attempts', 'status', 'reviewedBy',
+               'reviewNotes', 'reviewedAt', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'id', 'matchId', 'lostItemId', 'foundItemId',
+               'ownerUserId', 'finderUserId', 'questions', 'attempts',
+               'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.id == docId &&
+             isStringBounds(data.id, 1, 128) &&
+             isStringBounds(data.matchId, 1, 128) &&
+             isStringBounds(data.lostItemId, 1, 128) &&
+             isStringBounds(data.foundItemId, 1, 128) &&
+             isStringBounds(data.ownerUserId, 1, 128) &&
+             isStringBounds(data.finderUserId, 1, 128) &&
+             data.ownerUserId != data.finderUserId &&
+             isValidQuestionList(data.questions) &&
+             (!('privateAnswers' in data) || isValidAnswerList(data.privateAnswers)) &&
+             (!('assessment' in data) || isValidVerificationAssessment(data.assessment)) &&
+             isValidAttemptList(data.attempts) &&
+             isValidVerificationStatus(data.status) &&
+             isOptionalStringBounds(data, 'reviewedBy', 1, 128) &&
+             isOptionalStringBounds(data, 'reviewNotes', 0, 400) &&
+             (!('reviewedAt' in data) || isValidTimestampValue(data.reviewedAt)) &&
+             isValidTimestampValue(data.createdAt) &&
+             isValidTimestampValue(data.updatedAt);
+    }
+
+    // 6. Notification Validator
+    function isValidNotification(data, docId) {
+      return hasOnlyAllowedFields([
+               'id', 'userId', 'type', 'title', 'message',
+               'relatedItemId', 'relatedMatchId', 'dedupeKey', 'isRead', 'createdAt'
+             ]) &&
+             hasRequiredFields([
+               'id', 'userId', 'type', 'title', 'message',
+               'dedupeKey', 'isRead', 'createdAt'
+             ]) &&
+             data.id == docId &&
+             isStringBounds(data.id, 1, 128) &&
+             isStringBounds(data.userId, 1, 128) &&
+             data.type in [
+               'potential_match',
+               'verification_request',
+               'verification_result',
+               'recovery_update',
+               'report_status'
+             ] &&
+             isStringBounds(data.title, 1, 160) &&
+             isStringBounds(data.message, 1, 600) &&
+             isOptionalStringBounds(data, 'relatedItemId', 1, 128) &&
+             isOptionalStringBounds(data, 'relatedMatchId', 1, 128) &&
+             isStringBounds(data.dedupeKey, 1, 200) &&
+             data.isRead is bool &&
+             isValidTimestampValue(data.createdAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. users/{uid}
+    // Strict owner-only or admin read (contains email PII).
+    // Users can create/update their own profile ONLY with role == 'user'
+    // (or immutable role matching existing role) and cannot modify isSuspended.
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+
+      allow create: if isAuthenticated() &&
+                       isValidUser(request.resource.data, uid) &&
+                       uidUnchanged() &&
+                       (
+                         (
+                           isOwner(uid) &&
+                           isNotSuspended() &&
+                           request.resource.data.role == 'user' &&
+                           request.resource.data.get('isSuspended', false) == false
+                         ) ||
+                         isAdmin()
+                       );
+
+      allow update: if isAuthenticated() &&
+                       isValidUser(request.resource.data, uid) &&
+                       uidNotModified() &&
+                       areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+                       (
+                         (
+                           isOwner(uid) &&
+                           isNotSuspended() &&
+                           areImmutableFieldsUnchanged(['role', 'isSuspended'])
+                         ) ||
+                         isAdmin()
+                       );
+
+      allow delete: if isAdmin();
+    }
+
+    // 2. lost_items/{id}
+    // Authenticated active users can read and create (with userId == auth.uid).
+    // Owners can update/delete their own unflagged reports without tampering with
+    // id/userId/createdAt/flagReason; admins can moderate status and flagReason.
+    match /lost_items/{id} {
+      allow read: if isActiveUser() || isAdmin();
+
+      allow create: if isValidLostItem(request.resource.data, id) &&
+                       (
+                         (
+                           isActiveUser() &&
+                           request.resource.data.userId == request.auth.uid &&
+                           request.resource.data.status == 'open' &&
+                           !('flagReason' in request.resource.data)
+                         ) ||
+                         isAdmin()
+                       );
+
+      allow update: if isValidLostItem(request.resource.data, id) &&
+                       areImmutableFieldsUnchanged(['id', 'userId', 'createdAt']) &&
+                       (
+                         (
+                           isActiveUser() &&
+                           resource.data.userId == request.auth.uid &&
+                           resource.data.status != 'flagged' &&
+                           request.resource.data.status != 'flagged' &&
+                           areImmutableFieldsUnchanged(['flagReason'])
+                         ) ||
+                         isAdmin()
+                       );
+
+      allow delete: if (isActiveUser() && resource.data.userId == request.auth.uid) || isAdmin();
+    }
+
+    // 3. found_items/{id}
+    // Authenticated active users can read and create (with userId == auth.uid).
+    // Owners can update/delete their own unflagged reports without tampering with
+    // id/userId/createdAt/flagReason; admins can moderate status and flagReason.
+    match /found_items/{id} {
+      allow read: if isActiveUser() || isAdmin();
+
+      allow create: if isValidFoundItem(request.resource.data, id) &&
+                       (
+                         (
+                           isActiveUser() &&
+                           request.resource.data.userId == request.auth.uid &&
+                           request.resource.data.status == 'open' &&
+                           !('flagReason' in request.resource.data)
+                         ) ||
+                         isAdmin()
+                       );
+
+      allow update: if isValidFoundItem(request.resource.data, id) &&
+                       areImmutableFieldsUnchanged(['id', 'userId', 'createdAt']) &&
+                       (
+                         (
+                           isActiveUser() &&
+                           resource.data.userId == request.auth.uid &&
+                           resource.data.status != 'flagged' &&
+                           request.resource.data.status != 'flagged' &&
+                           areImmutableFieldsUnchanged(['flagReason'])
+                         ) ||
+                         isAdmin()
+                       );
+
+      allow delete: if (isActiveUser() && resource.data.userId == request.auth.uid) || isAdmin();
+    }
+
+    // 4. matches/{id}
+    // Readable only by lostUserId, foundUserId, or admin.
+    // Created primarily by backend Admin SDK (or admin); participant updates
+    // are strictly limited to safe status transitions without forging scores/owners.
+    match /matches/{id} {
+      allow read: if isAdmin() || (
+        isActiveUser() && (
+          resource.data.lostUserId == request.auth.uid ||
+          resource.data.foundUserId == request.auth.uid
+        )
+      );
+
+      allow create: if isAdmin() && isValidMatch(request.resource.data, id);
+
+      allow update: if isValidMatch(request.resource.data, id) &&
+                       areImmutableFieldsUnchanged([
+                         'id', 'lostItemId', 'foundItemId', 'lostUserId', 'foundUserId',
+                         'similarityScore', 'scoreBreakdown', 'matchingReasons',
+                         'locationCompatibility', 'timeCompatibility', 'isEstimatedScore',
+                         'createdAt'
+                       ]) &&
+                       (
+                         isAdmin() ||
+                         (
+                           isActiveUser() &&
+                           resource.data.lostUserId == request.auth.uid &&
+                           resource.data.status == 'potential' &&
+                           request.resource.data.status in ['verifying', 'dismissed'] &&
+                           request.resource.data.verificationStatus in [
+                             'pending', 'awaiting_owner', 'submitted', 'needs_human_review'
+                           ] &&
+                           areImmutableFieldsUnchanged(['humanConfirmedBy']) &&
+                           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                             'status', 'verificationStatus', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           isActiveUser() &&
+                           resource.data.foundUserId == request.auth.uid &&
+                           resource.data.status in ['potential', 'verifying', 'confirmed'] &&
+                           request.resource.data.status in ['handed_over', 'dismissed'] &&
+                           (
+                             (
+                               request.resource.data.status == 'handed_over' &&
+                               request.resource.data.verificationStatus == 'handover_confirmed' &&
+                               request.resource.data.get('humanConfirmedBy', '') == request.auth.uid
+                             ) ||
+                             (
+                               request.resource.data.status == 'dismissed' &&
+                               areImmutableFieldsUnchanged(['verificationStatus', 'humanConfirmedBy'])
+                             )
+                           ) &&
+                           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                             'status', 'verificationStatus', 'humanConfirmedBy', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isAdmin();
+    }
+
+    // 5. verifications/{id}
+    // CRITICAL PRIVACY: privateAnswers MUST NEVER be readable by finderUserId.
+    // Only ownerUserId or admin may read any document containing privateAnswers.
+    // Only ownerUserId may submit/update privateAnswers while status is
+    // awaiting_owner / submitted / needs_human_review without altering
+    // ownerUserId, finderUserId, or reviewedBy.
+    match /verifications/{id} {
+      allow read: if isAdmin() || (
+        isActiveUser() && (
+          resource.data.ownerUserId == request.auth.uid ||
+          (
+            resource.data.finderUserId == request.auth.uid &&
+            !('privateAnswers' in resource.data)
+          )
+        )
+      );
+
+      allow create: if isAdmin() && isValidVerification(request.resource.data, id);
+
+      allow update: if isValidVerification(request.resource.data, id) &&
+                       areImmutableFieldsUnchanged([
+                         'id', 'matchId', 'lostItemId', 'foundItemId',
+                         'ownerUserId', 'finderUserId', 'createdAt'
+                       ]) &&
+                       (
+                         isAdmin() ||
+                         (
+                           isActiveUser() &&
+                           resource.data.ownerUserId == request.auth.uid &&
+                           resource.data.status in ['awaiting_owner', 'submitted', 'needs_human_review'] &&
+                           request.resource.data.status in ['awaiting_owner', 'submitted', 'needs_human_review'] &&
+                           areImmutableFieldsUnchanged([
+                             'questions', 'assessment', 'attempts',
+                             'reviewedBy', 'reviewNotes', 'reviewedAt'
+                           ]) &&
+                           'privateAnswers' in request.resource.data &&
+                           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                             'privateAnswers', 'status', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           isActiveUser() &&
+                           resource.data.finderUserId == request.auth.uid &&
+                           resource.data.status in ['submitted', 'needs_human_review', 'owner_verified'] &&
+                           request.resource.data.status == 'handover_confirmed' &&
+                           request.resource.data.get('reviewedBy', '') == request.auth.uid &&
+                           areImmutableFieldsUnchanged([
+                             'questions', 'privateAnswers', 'assessment',
+                             'attempts', 'reviewNotes'
+                           ]) &&
+                           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                             'status', 'reviewedBy', 'reviewedAt', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isAdmin();
+    }
+
+    // 6. notifications/{id}
+    // Readable and mark-read updatable ONLY by the owning userId (only isRead may
+    // be toggled by owner); never forged by other users.
+    match /notifications/{id} {
+      allow read: if (isActiveUser() && resource.data.userId == request.auth.uid) || isAdmin();
+
+      allow create: if isAdmin() && isValidNotification(request.resource.data, id);
+
+      allow update: if isValidNotification(request.resource.data, id) &&
+                       areImmutableFieldsUnchanged([
+                         'id', 'userId', 'type', 'title', 'message',
+                         'relatedItemId', 'relatedMatchId', 'dedupeKey', 'createdAt'
+                       ]) &&
+                       (
+                         isAdmin() ||
+                         (
+                           isActiveUser() &&
+                           resource.data.userId == request.auth.uid &&
+                           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
+                         )
+                       );
+
+      allow delete: if isAdmin();
+    }
+
+    // 7. activity_logs/{id}
+    // Readable only by admin; all client writes denied (written via Admin SDK).
+    match /activity_logs/{id} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}

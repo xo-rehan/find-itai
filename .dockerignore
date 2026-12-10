@@ -1,0 +1,14 @@
+node_modules
+client/node_modules
+server/node_modules
+client/dist
+server/dist
+.env
+.env.local
+client/.env
+server/.env
+*.log
+.git
+.firebase
+*serviceAccount*.json
+*firebase-adminsdk*.json
