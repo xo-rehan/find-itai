@@ -9,7 +9,7 @@ import { InMemoryDataStore } from '../services/storeService.js';
 
 describe('AI Agents & Weighted Matching Engine', () => {
   it('uses deterministic fallback cleanly when Gemini API key is absent', async () => {
-    const gemini = new GeminiService('', 'gemini-2.5-flash');
+    const gemini = new GeminiService('', 'gemini-3.5-flash-lite');
     const detector = new DetectionAgent(gemini);
 
     const analysis = await detector.analyze({
@@ -28,7 +28,7 @@ describe('AI Agents & Weighted Matching Engine', () => {
   });
 
   it('computes explainable weighted similarity scores and never mislabels fallback as visual Gemini comparison', async () => {
-    const gemini = new GeminiService('', 'gemini-2.5-flash');
+    const gemini = new GeminiService('', 'gemini-3.5-flash-lite');
     const matcher = new MatchingAgent(gemini, {
       characteristics: 0.30,
       description: 0.25,
@@ -81,7 +81,7 @@ describe('AI Agents & Weighted Matching Engine', () => {
   });
 
   it('pre-filters candidates by compatible category and excludes same-user items', () => {
-    const gemini = new GeminiService('', 'gemini-2.5-flash');
+    const gemini = new GeminiService('', 'gemini-3.5-flash-lite');
     const matcher = new MatchingAgent(gemini);
 
     const candidates = [
@@ -123,7 +123,7 @@ describe('AI Agents & Weighted Matching Engine', () => {
 
   it('runs end-to-end AgentOrchestrator pipeline from found report to match, verification, and notifications', async () => {
     const store = new InMemoryDataStore();
-    const gemini = new GeminiService('', 'gemini-2.5-flash');
+    const gemini = new GeminiService('', 'gemini-3.5-flash-lite');
     const orchestrator = new AgentOrchestrator(
       store,
       new DetectionAgent(gemini),

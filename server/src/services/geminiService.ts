@@ -26,11 +26,19 @@ function extractJsonBlock(raw: string): string {
   return trimmed;
 }
 
+function sanitizeErrorMessage(raw: string, apiKey: string): string {
+  let msg = raw;
+  if (apiKey) msg = msg.split(apiKey).join('[REDACTED]');
+  return msg.replace(/AQ\.[A-Za-z0-9._-]+/g, '[REDACTED]');
+}
+
 export class GeminiService {
   private client: GoogleGenAI | null;
+  private readonly apiKey: string;
   readonly model: string;
 
   constructor(apiKey = env.geminiApiKey, model = env.geminiModel) {
+    this.apiKey = apiKey;
     this.model = model;
     this.client = apiKey ? new GoogleGenAI({ apiKey }) : null;
   }
@@ -55,27 +63,31 @@ export class GeminiService {
     }
 
     try {
-      const res = await this.withTimeout(
-        this.client.models.generateContent({
+      const interaction = await this.withTimeout(
+        this.client.interactions.create({
           model: this.model,
-          contents: 'Reply with OK.',
-          config: { maxOutputTokens: 8, temperature: 0 }
+          input: 'Reply with OK.',
+          store: false,
+          generation_config: { max_output_tokens: 16 }
         }),
-        8_000
+        10_000
       );
-      const ok = Boolean(res.text);
+      const ok = Boolean(interaction.output_text);
       return {
         configured: true,
         available: ok,
         model: this.model,
-        message: ok ? `Model ${this.model} responded successfully.` : 'Empty response.'
+        message: ok
+          ? `Model ${this.model} responded successfully via Interactions API.`
+          : 'Empty response from Gemini Interactions API.'
       };
     } catch (err) {
+      const raw = err instanceof Error ? err.message : 'Gemini availability check failed.';
       return {
         configured: true,
         available: false,
         model: this.model,
-        message: err instanceof Error ? err.message : 'Gemini availability check failed.'
+        message: sanitizeErrorMessage(raw, this.apiKey)
       };
     }
   }
@@ -90,17 +102,18 @@ export class GeminiService {
       return { ok: false, reason: 'GEMINI_API_KEY is not set on the server.' };
     }
 
-    const parts: Array<string | { inlineData: { data: string; mimeType: string } }> = [
-      params.prompt
-    ];
+    const inputParts: Array<
+      | { type: 'text'; text: string }
+      | { type: 'image'; data: string; mime_type: string }
+    > = [{ type: 'text', text: params.prompt }];
+
     if (params.images) {
       for (const img of params.images) {
         if (img.base64 && img.mimeType) {
-          parts.push({
-            inlineData: {
-              data: img.base64,
-              mimeType: img.mimeType
-            }
+          inputParts.push({
+            type: 'image',
+            data: img.base64,
+            mime_type: img.mimeType
           });
         }
       }
@@ -109,19 +122,23 @@ export class GeminiService {
     let lastError = 'Unknown Gemini failure';
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
       try {
-        const response = await this.withTimeout(
-          this.client.models.generateContent({
+        const interaction = await this.withTimeout(
+          this.client.interactions.create({
             model: this.model,
-            contents: parts,
-            config: {
-              responseMimeType: 'application/json',
+            input: inputParts,
+            store: false,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json'
+            },
+            generation_config: {
               temperature: params.temperature ?? 0.2
             }
           }),
           REQUEST_TIMEOUT_MS
         );
 
-        const text = response.text;
+        const text = interaction.output_text;
         if (!text) {
           lastError = 'Gemini returned an empty response.';
           continue;
@@ -137,7 +154,8 @@ export class GeminiService {
 
         return { ok: true, data: validated.data };
       } catch (err) {
-        lastError = err instanceof Error ? err.message : 'Gemini request error';
+        const raw = err instanceof Error ? err.message : 'Gemini request error';
+        lastError = sanitizeErrorMessage(raw, this.apiKey);
         const isTransient =
           lastError.includes('429') ||
           lastError.includes('503') ||

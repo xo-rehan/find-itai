@@ -104,7 +104,7 @@ npm run install:all
 
 ### 3. Gemini Configuration
 
-Set `GEMINI_API_KEY` and `GEMINI_MODEL` (e.g., `gemini-2.5-flash`) in `.env` on the backend.  
+Set `GEMINI_API_KEY` and `GEMINI_MODEL` (e.g., `gemini-3.5-flash-lite`) in `.env` on the backend.  
 Never expose `GEMINI_API_KEY` in `client/` or commit `.env` files.
 
 ### 4. Run Locally

@@ -44,12 +44,28 @@ function buildWeights(): MatchingWeights {
   };
 }
 
+const DEPRECATED_GEMINI_MODELS = new Set([
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+  'gemini-2.0-flash',
+  'gemini-1.5-flash',
+  'gemini-1.5-pro'
+]);
+
+function resolveGeminiModel(): string {
+  const requested = (process.env.GEMINI_MODEL ?? '').trim();
+  if (!requested || DEPRECATED_GEMINI_MODELS.has(requested)) {
+    return 'gemini-3.5-flash-lite';
+  }
+  return requested;
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 8080),
   clientOrigin: process.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
-  geminiModel: process.env.GEMINI_MODEL ?? 'gemini-2.5-flash',
+  geminiModel: resolveGeminiModel(),
   firebaseProjectId: process.env.FIREBASE_PROJECT_ID ?? '',
   firebaseClientEmail: process.env.FIREBASE_CLIENT_EMAIL ?? '',
   firebasePrivateKey: (process.env.FIREBASE_PRIVATE_KEY ?? '').replace(/\\n/g, '\n'),

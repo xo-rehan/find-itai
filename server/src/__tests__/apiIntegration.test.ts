@@ -35,7 +35,7 @@ describe('FINDIT AI Backend API Integration & Security', () => {
     store = new InMemoryDataStore();
     app = createApp({
       store,
-      geminiService: new GeminiService('', 'gemini-2.5-flash'),
+      geminiService: new GeminiService('', 'gemini-3.5-flash-lite'),
       storageService: new StorageService(),
       tokenVerifier: mockVerifier,
       isStoreAvailable: () => true

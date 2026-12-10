@@ -41,7 +41,7 @@ gcloud run deploy findit-ai \
   --region us-central1 \
   --allow-unauthenticated \
   --port 8080 \
-  --set-env-vars "NODE_ENV=production,GEMINI_MODEL=gemini-2.5-flash,FIREBASE_PROJECT_ID=YOUR_FIREBASE_PROJECT_ID,FIREBASE_STORAGE_BUCKET=YOUR_FIREBASE_BUCKET,CLIENT_ORIGIN=*" \
+  --set-env-vars "NODE_ENV=production,GEMINI_MODEL=gemini-3.5-flash-lite,FIREBASE_PROJECT_ID=YOUR_FIREBASE_PROJECT_ID,FIREBASE_STORAGE_BUCKET=YOUR_FIREBASE_BUCKET,CLIENT_ORIGIN=*" \
   --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest"
 ```
 
