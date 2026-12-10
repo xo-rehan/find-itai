@@ -17,6 +17,9 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID ?? ''
 };
 
+export const firebaseDatabaseId =
+  (import.meta.env.VITE_FIREBASE_DATABASE_ID ?? '').trim() || 'find-itai';
+
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey &&
     firebaseConfig.authDomain &&
@@ -33,7 +36,7 @@ if (isFirebaseConfigured) {
   app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
   auth = getAuth(app);
   setPersistence(auth, browserLocalPersistence).catch(() => {});
-  db = getFirestore(app);
+  db = getFirestore(app, firebaseDatabaseId);
   storage = getStorage(app);
 }
 

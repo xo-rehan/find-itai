@@ -1,4 +1,5 @@
 import admin from 'firebase-admin';
+import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import { env } from './env.js';
 
 let initialized = false;
@@ -73,11 +74,15 @@ export function getFirebaseAuth(): admin.auth.Auth {
   return admin.auth();
 }
 
+export function getFirestoreDatabaseId(): string {
+  return env.firebaseDatabaseId;
+}
+
 export function getFirestore(): admin.firestore.Firestore {
   if (!isFirebaseReady()) {
     throw new Error(initError ?? 'Firestore is not initialized');
   }
-  return admin.firestore();
+  return getAdminFirestore(admin.app(), env.firebaseDatabaseId);
 }
 
 export function getStorageBucket() {

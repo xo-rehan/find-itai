@@ -67,6 +67,7 @@ export const env = {
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
   geminiModel: resolveGeminiModel(),
   firebaseProjectId: process.env.FIREBASE_PROJECT_ID ?? '',
+  firebaseDatabaseId: (process.env.FIREBASE_DATABASE_ID ?? '').trim() || 'find-itai',
   firebaseClientEmail: process.env.FIREBASE_CLIENT_EMAIL ?? '',
   firebasePrivateKey: (process.env.FIREBASE_PRIVATE_KEY ?? '').replace(/\\n/g, '\n'),
   firebaseStorageBucket: process.env.FIREBASE_STORAGE_BUCKET ?? '',

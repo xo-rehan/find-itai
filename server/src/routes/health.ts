@@ -26,7 +26,10 @@ export function createHealthRouter(gemini: GeminiService) {
         status: 'ok',
         service: 'findit-ai-api',
         timestamp: new Date().toISOString(),
-        firebase: firebaseStatus,
+        firebase: {
+          ...firebaseStatus,
+          databaseId: env.firebaseDatabaseId
+        },
         gemini: geminiStatus,
         matchingWeights: env.matchingWeights
       }
